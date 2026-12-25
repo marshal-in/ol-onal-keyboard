@@ -1,0 +1,47 @@
+<resources>
+    <string name="app_name">Ol Onal Keyboard</string>
+    <string name="ime_name">Ol Onal Keyboard</string>
+    <string name="subtype_ol_onal_bn">Ol Onal (Bengali labels)</string>
+
+    <!-- Keyboard accessibility labels -->
+    <string name="key_space_label">Ol Onal</string>
+    <string name="key_space_desc">Space</string>
+    <string name="key_backspace_label">মুছো</string>
+    <string name="key_backspace_desc">Backspace, delete character. Hold to repeat.</string>
+    <string name="key_globe_desc">Switch keyboard</string>
+    <string name="key_enter_desc">Enter</string>
+    <string name="key_output_desc">%1$s, types Ol Onal character</string>
+
+    <!-- Settings screen strings -->
+    <string name="settings_subtitle">Offline native keyboard with Bengali labels for Ol Onal Unicode script.</string>
+    <string name="privacy_badge">Offline • No Data • No Ads</string>
+    <string name="status_title">Keyboard Status</string>
+    <string name="status_enabled">Enabled in Settings</string>
+    <string name="status_disabled">Not enabled yet</string>
+    <string name="status_selected">Active default keyboard</string>
+    <string name="status_not_selected">Tap Switch Keyboard to select</string>
+    <string name="action_open_settings">Open Keyboard Settings</string>
+    <string name="action_switch_keyboard">Switch Keyboard</string>
+    <string name="setup_step_1">1. Open Keyboard Settings and turn on Ol Onal Keyboard.</string>
+    <string name="setup_step_2">2. Tap Switch Keyboard and select Ol Onal Keyboard.</string>
+    <string name="test_section_title">Test Typing</string>
+    <string name="test_field_label">Try Ol Onal Keyboard here</string>
+    <string name="test_field_placeholder">Tap here to open the keyboard and type…</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_copy">Copy</string>
+    <string name="copied_feedback">Copied to clipboard</string>
+    <string name="codepoints_label">Unicode Code Points</string>
+    <string name="codepoints_empty">Typed characters and their U+ code points appear here.</string>
+    <string name="layout_reference_title">Key Mapping Reference</string>
+    <string name="layout_reference_subtitle">Fixed 8-row layout • Bengali label → Ol Onal Unicode</string>
+    <string name="row_digits_title">Digits</string>
+    <string name="row_1_title">Row 1</string>
+    <string name="row_2_title">Row 2</string>
+    <string name="row_3_title">Row 3</string>
+    <string name="row_4_title">Row 4</string>
+    <string name="row_5_title">Row 5</string>
+    <string name="row_6_title">Signs &amp; Punctuation</string>
+    <string name="app_icon_desc">Ol Onal Keyboard icon</string>
+    <string name="privacy_section_title">Built for Privacy</string>
+    <string name="privacy_section_body">This keyboard requests zero network permissions, collects no keystrokes, and contains no ads or trackers. Everything stays on your device.</string>
+</resources>

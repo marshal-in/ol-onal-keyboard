@@ -1,0 +1,6 @@
+{
+  "name": "Ol Onal Keyboard",
+  "description": "An offline native Android keyboard (IME) with Bengali labels that types Ol Onal Unicode characters.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
