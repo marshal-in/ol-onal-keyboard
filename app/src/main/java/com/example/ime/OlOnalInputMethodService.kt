@@ -29,6 +29,10 @@ import com.example.R
 
 class OlOnalInputMethodService : InputMethodService() {
 
+    private enum class KeyboardPage { MAIN, SYMBOLS, EMOJI }
+
+    private var currentPage: KeyboardPage = KeyboardPage.MAIN
+
     private val repeatHandler = Handler(Looper.getMainLooper())
     private var isBackspaceRepeating = false
 
@@ -55,6 +59,7 @@ class OlOnalInputMethodService : InputMethodService() {
     }
 
     override fun onCreateInputView(): View {
+        enterKeyView = null
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor(COLOR_KEYBOARD_BG))
@@ -62,14 +67,12 @@ class OlOnalInputMethodService : InputMethodService() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
-            // Keep clean top hairline divider
             val topPad = dp(6)
             val sidePad = dp(4)
             val bottomPad = dp(8)
             setPadding(sidePad, topPad, sidePad, bottomPad)
         }
 
-        // Subtle top divider strip
         val topBorder = View(this).apply {
             setBackgroundColor(Color.parseColor(COLOR_DIVIDER))
             layoutParams = LinearLayout.LayoutParams(
@@ -82,54 +85,17 @@ class OlOnalInputMethodService : InputMethodService() {
         root.addView(topBorder)
 
         val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val digitRowHeight = dp(if (isLandscape) 34 else 40)
         val letterRowHeight = dp(if (isLandscape) 38 else 46)
         val bottomRowHeight = dp(if (isLandscape) 40 else 48)
         val rowGap = dp(if (isLandscape) 3 else 5)
         val keyGap = dp(3)
 
-        // Row: Digits (10 keys)
-        root.addView(
-            buildKeyRow(
-                keys = OlOnalLayout.digitsRow.keys,
-                rowHeightPx = digitRowHeight,
-                textSizeSp = if (isLandscape) 14f else 16f,
-                keyGapPx = keyGap,
-                bottomMarginPx = rowGap
-            )
-        )
-
-        // Letter rows 1..5 (6 keys each)
-        val letterRows = listOf(
-            OlOnalLayout.row1,
-            OlOnalLayout.row2,
-            OlOnalLayout.row3,
-            OlOnalLayout.row4,
-            OlOnalLayout.row5
-        )
-        for (row in letterRows) {
-            root.addView(
-                buildKeyRow(
-                    keys = row.keys,
-                    rowHeightPx = letterRowHeight,
-                    textSizeSp = if (isLandscape) 17f else 20f,
-                    keyGapPx = keyGap,
-                    bottomMarginPx = rowGap
-                )
-            )
+        when (currentPage) {
+            KeyboardPage.MAIN -> addMainRows(root, isLandscape, letterRowHeight, rowGap, keyGap)
+            KeyboardPage.SYMBOLS -> addSymbolRows(root, isLandscape, letterRowHeight, rowGap, keyGap)
+            KeyboardPage.EMOJI -> addEmojiRows(root, letterRowHeight, rowGap, keyGap)
         }
 
-        // Row 6: Signs & punctuation + wide backspace key
-        root.addView(
-            buildSignsAndBackspaceRow(
-                rowHeightPx = letterRowHeight,
-                textSizeSp = if (isLandscape) 16f else 19f,
-                keyGapPx = keyGap,
-                bottomMarginPx = rowGap
-            )
-        )
-
-        // Bottom row: Globe (switch IME), wide Space, Enter
         root.addView(
             buildBottomRow(
                 rowHeightPx = bottomRowHeight,
@@ -137,7 +103,6 @@ class OlOnalInputMethodService : InputMethodService() {
             )
         )
 
-        // Respect system gesture bar / 3-button navigation bar bottom inset inside IME window
         val baseBottomPad = dp(8)
         val sidePad = dp(4)
         val topPad = dp(6)
@@ -155,6 +120,175 @@ class OlOnalInputMethodService : InputMethodService() {
         return root
     }
 
+    private fun addMainRows(
+        root: LinearLayout,
+        isLandscape: Boolean,
+        rowHeightPx: Int,
+        rowGapPx: Int,
+        keyGapPx: Int
+    ) {
+        val letterRows = listOf(
+            OlOnalLayout.row1,
+            OlOnalLayout.row2,
+            OlOnalLayout.row3,
+            OlOnalLayout.row4,
+            OlOnalLayout.row5
+        )
+        for (row in letterRows) {
+            root.addView(
+                buildKeyRow(
+                    keys = row.keys,
+                    rowHeightPx = rowHeightPx,
+                    textSizeSp = if (isLandscape) 17f else 20f,
+                    keyGapPx = keyGapPx,
+                    bottomMarginPx = rowGapPx
+                )
+            )
+        }
+
+        // Signs that are needed while writing stay on the main page:
+        // candrabindu, nukta, visarga, danda and comma.
+        root.addView(
+            buildKeysAndBackspaceRow(
+                keys = OlOnalLayout.signsRow.keys.take(5),
+                rowHeightPx = rowHeightPx,
+                textSizeSp = if (isLandscape) 16f else 19f,
+                keyGapPx = keyGapPx,
+                bottomMarginPx = rowGapPx
+            )
+        )
+    }
+
+    private fun addSymbolRows(
+        root: LinearLayout,
+        isLandscape: Boolean,
+        rowHeightPx: Int,
+        rowGapPx: Int,
+        keyGapPx: Int
+    ) {
+        // Ol Onal digits
+        root.addView(
+            buildKeyRow(
+                keys = OlOnalLayout.digitsRow.keys,
+                rowHeightPx = rowHeightPx,
+                textSizeSp = if (isLandscape) 14f else 16f,
+                keyGapPx = keyGapPx,
+                bottomMarginPx = rowGapPx
+            )
+        )
+
+        // English digits, useful for phone numbers and codes
+        val englishDigits = listOf(
+            OlOnalKey("1", 0x0031),
+            OlOnalKey("2", 0x0032),
+            OlOnalKey("3", 0x0033),
+            OlOnalKey("4", 0x0034),
+            OlOnalKey("5", 0x0035),
+            OlOnalKey("6", 0x0036),
+            OlOnalKey("7", 0x0037),
+            OlOnalKey("8", 0x0038),
+            OlOnalKey("9", 0x0039),
+            OlOnalKey("0", 0x0030)
+        )
+        root.addView(
+            buildKeyRow(
+                keys = englishDigits,
+                rowHeightPx = rowHeightPx,
+                textSizeSp = if (isLandscape) 14f else 16f,
+                keyGapPx = keyGapPx,
+                bottomMarginPx = rowGapPx
+            )
+        )
+
+        val symbolRows = listOf(
+            listOf(
+                OlOnalKey("?", 0x003F),
+                OlOnalKey("!", 0x0021),
+                OlOnalKey("।", 0x0964),
+                OlOnalKey(",", 0x002C),
+                OlOnalKey(".", 0x002E),
+                OlOnalKey(":", 0x003A)
+            ),
+            listOf(
+                OlOnalKey(";", 0x003B),
+                OlOnalKey("-", 0x002D),
+                OlOnalKey("_", 0x005F),
+                OlOnalKey("(", 0x0028),
+                OlOnalKey(")", 0x0029),
+                OlOnalKey("\"", 0x0022)
+            ),
+            listOf(
+                OlOnalKey("'", 0x0027),
+                OlOnalKey("/", 0x002F),
+                OlOnalKey("@", 0x0040),
+                OlOnalKey("#", 0x0023),
+                OlOnalKey("%", 0x0025),
+                OlOnalKey("&", 0x0026)
+            )
+        )
+        for (keys in symbolRows) {
+            root.addView(
+                buildKeyRow(
+                    keys = keys,
+                    rowHeightPx = rowHeightPx,
+                    textSizeSp = if (isLandscape) 16f else 18f,
+                    keyGapPx = keyGapPx,
+                    bottomMarginPx = rowGapPx
+                )
+            )
+        }
+
+        val lastSymbolRow = listOf(
+            OlOnalKey("*", 0x002A),
+            OlOnalKey("+", 0x002B),
+            OlOnalKey("=", 0x003D),
+            OlOnalKey("[", 0x005B),
+            OlOnalKey("]", 0x005D),
+            OlOnalKey("\\", 0x005C)
+        )
+        root.addView(
+            buildKeysAndBackspaceRow(
+                keys = lastSymbolRow,
+                rowHeightPx = rowHeightPx,
+                textSizeSp = if (isLandscape) 16f else 18f,
+                keyGapPx = keyGapPx,
+                bottomMarginPx = rowGapPx
+            )
+        )
+    }
+
+    private fun addEmojiRows(
+        root: LinearLayout,
+        rowHeightPx: Int,
+        rowGapPx: Int,
+        keyGapPx: Int
+    ) {
+        val emojis = listOf(
+            "😀", "😂", "🤣", "😊", "😍", "😘", "😎", "🤔",
+            "😴", "😢", "😭", "😡", "👍", "👎", "👏", "🙏",
+            "💪", "🔥", "❤️", "💔", "🎉", "🌸", "🌿", "☀️",
+            "🌙", "⭐", "⚡", "🍚", "🍵", "🏠", "🚶", "👨",
+            "👩", "👧", "👦", "🐄", "🐐", "🐓", "🌳", "🏹",
+            "🎶", "📱", "📚", "✍️", "✅", "❌", "❓", "❗"
+        )
+        for (emojiRow in emojis.chunked(8)) {
+            root.addView(
+                buildEmojiRow(
+                    emojis = emojiRow,
+                    rowHeightPx = rowHeightPx,
+                    keyGapPx = keyGapPx,
+                    bottomMarginPx = rowGapPx
+                )
+            )
+        }
+    }
+
+    private fun showPage(page: KeyboardPage) {
+        stopBackspaceRepeat()
+        currentPage = page
+        setInputView(onCreateInputView())
+    }
+
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         stopBackspaceRepeat()
@@ -165,11 +299,13 @@ class OlOnalInputMethodService : InputMethodService() {
 
     override fun onFinishInputView(finishingInput: Boolean) {
         stopBackspaceRepeat()
+        currentPage = KeyboardPage.MAIN
         super.onFinishInputView(finishingInput)
     }
 
     override fun onWindowHidden() {
         stopBackspaceRepeat()
+        currentPage = KeyboardPage.MAIN
         super.onWindowHidden()
     }
 
@@ -211,7 +347,8 @@ class OlOnalInputMethodService : InputMethodService() {
         return row
     }
 
-    private fun buildSignsAndBackspaceRow(
+    private fun buildKeysAndBackspaceRow(
+        keys: List<OlOnalKey>,
         rowHeightPx: Int,
         textSizeSp: Float,
         keyGapPx: Int,
@@ -227,7 +364,6 @@ class OlOnalInputMethodService : InputMethodService() {
             }
         }
 
-        val keys = OlOnalLayout.signsRow.keys
         keys.forEachIndexed { index, key ->
             val keyView = createCharacterKey(key, textSizeSp)
             val params = LinearLayout.LayoutParams(
@@ -254,6 +390,38 @@ class OlOnalInputMethodService : InputMethodService() {
         return row
     }
 
+    private fun buildEmojiRow(
+        emojis: List<String>,
+        rowHeightPx: Int,
+        keyGapPx: Int,
+        bottomMarginPx: Int
+    ): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                rowHeightPx
+            ).apply {
+                bottomMargin = bottomMarginPx
+            }
+        }
+
+        emojis.forEachIndexed { index, emoji ->
+            val keyView = createEmojiKey(emoji)
+            val params = LinearLayout.LayoutParams(
+                0,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                1f
+            ).apply {
+                if (index > 0) leftMargin = keyGapPx / 2
+                if (index < emojis.lastIndex) rightMargin = keyGapPx / 2
+            }
+            row.addView(keyView, params)
+        }
+
+        return row
+    }
+
     private fun buildBottomRow(
         rowHeightPx: Int,
         keyGapPx: Int
@@ -264,6 +432,60 @@ class OlOnalInputMethodService : InputMethodService() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 rowHeightPx
             )
+        }
+
+        // Page buttons: ?123 for symbols, emoji face for emoji page,
+        // and the first Ol Onal letter to come back to the main page.
+        val mainPageLabel = String(Character.toChars(0x1E5D0))
+        when (currentPage) {
+            KeyboardPage.MAIN -> {
+                addWeightedKey(
+                    row,
+                    createActionTextKey("?123", "সিম্বল পেজ", 15f, uiTypeface) {
+                        showPage(KeyboardPage.SYMBOLS)
+                    },
+                    1.25f, keyGapPx, leftMargin = false, rightMargin = true
+                )
+                addWeightedKey(
+                    row,
+                    createActionTextKey("😊", "ইমোজি পেজ", 20f, null) {
+                        showPage(KeyboardPage.EMOJI)
+                    },
+                    1f, keyGapPx, leftMargin = true, rightMargin = true
+                )
+            }
+            KeyboardPage.SYMBOLS -> {
+                addWeightedKey(
+                    row,
+                    createActionTextKey(mainPageLabel, "মূল পেজ", 20f, olOnalTypeface) {
+                        showPage(KeyboardPage.MAIN)
+                    },
+                    1.25f, keyGapPx, leftMargin = false, rightMargin = true
+                )
+                addWeightedKey(
+                    row,
+                    createActionTextKey("😊", "ইমোজি পেজ", 20f, null) {
+                        showPage(KeyboardPage.EMOJI)
+                    },
+                    1f, keyGapPx, leftMargin = true, rightMargin = true
+                )
+            }
+            KeyboardPage.EMOJI -> {
+                addWeightedKey(
+                    row,
+                    createActionTextKey(mainPageLabel, "মূল পেজ", 20f, olOnalTypeface) {
+                        showPage(KeyboardPage.MAIN)
+                    },
+                    1.25f, keyGapPx, leftMargin = false, rightMargin = true
+                )
+                addWeightedKey(
+                    row,
+                    createActionTextKey("?123", "সিম্বল পেজ", 15f, uiTypeface) {
+                        showPage(KeyboardPage.SYMBOLS)
+                    },
+                    1f, keyGapPx, leftMargin = true, rightMargin = true
+                )
+            }
         }
 
         // Globe key (switch keyboard)
@@ -284,13 +506,7 @@ class OlOnalInputMethodService : InputMethodService() {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         globeKey.addView(globeIcon, LinearLayout.LayoutParams(dp(22), dp(22)))
-
-        row.addView(
-            globeKey,
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.3f).apply {
-                rightMargin = keyGapPx / 2
-            }
-        )
+        addWeightedKey(row, globeKey, 1f, keyGapPx, leftMargin = true, rightMargin = true)
 
         // Wide spacebar
         val spaceKey = TextView(this).apply {
@@ -308,12 +524,15 @@ class OlOnalInputMethodService : InputMethodService() {
                 commitOutput(" ")
             }
         }
-        row.addView(
-            spaceKey,
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 4.7f).apply {
-                leftMargin = keyGapPx / 2
-                rightMargin = keyGapPx / 2
-            }
+        addWeightedKey(row, spaceKey, 3.4f, keyGapPx, leftMargin = true, rightMargin = true)
+
+        // Danda key beside the spacebar, like other Bengali keyboards
+        addWeightedKey(
+            row,
+            createActionTextKey("।", "দাঁড়ি", 19f, bengaliTypeface) {
+                commitOutput("।")
+            },
+            0.85f, keyGapPx, leftMargin = true, rightMargin = true
         )
 
         // Enter key
@@ -335,15 +554,72 @@ class OlOnalInputMethodService : InputMethodService() {
         }
         enterKeyView = enterIcon
         enterContainer.addView(enterIcon, LinearLayout.LayoutParams(dp(22), dp(22)))
-
-        row.addView(
-            enterContainer,
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.8f).apply {
-                leftMargin = keyGapPx / 2
-            }
-        )
+        addWeightedKey(row, enterContainer, 1.5f, keyGapPx, leftMargin = true, rightMargin = false)
 
         return row
+    }
+
+    private fun addWeightedKey(
+        row: LinearLayout,
+        keyView: View,
+        weight: Float,
+        keyGapPx: Int,
+        leftMargin: Boolean,
+        rightMargin: Boolean
+    ) {
+        val params = LinearLayout.LayoutParams(
+            0,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            weight
+        ).apply {
+            if (leftMargin) leftMargin = keyGapPx / 2
+            if (rightMargin) rightMargin = keyGapPx / 2
+        }
+        row.addView(keyView, params)
+    }
+
+    private fun createActionTextKey(
+        label: String,
+        description: String,
+        textSizeSp: Float,
+        keyTypeface: Typeface?,
+        onClick: () -> Unit
+    ): TextView {
+        return TextView(this).apply {
+            text = label
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, textSizeSp)
+            typeface = keyTypeface ?: Typeface.DEFAULT
+            includeFontPadding = false
+            gravity = Gravity.CENTER
+            maxLines = 1
+            isClickable = true
+            isFocusable = true
+            background = ContextCompat.getDrawable(this@OlOnalInputMethodService, R.drawable.bg_key_action)
+            contentDescription = description
+            setOnClickListener { view ->
+                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                onClick()
+            }
+        }
+    }
+
+    private fun createEmojiKey(emoji: String): TextView {
+        return TextView(this).apply {
+            text = emoji
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            includeFontPadding = false
+            gravity = Gravity.CENTER
+            maxLines = 1
+            isClickable = true
+            isFocusable = true
+            background = ContextCompat.getDrawable(this@OlOnalInputMethodService, R.drawable.bg_key_char)
+            contentDescription = emoji
+            setOnClickListener { view ->
+                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                commitOutput(emoji)
+            }
+        }
     }
 
     private fun createCharacterKey(key: OlOnalKey, textSizeSp: Float): TextView {
@@ -445,9 +721,6 @@ class OlOnalInputMethodService : InputMethodService() {
             ic.commitText("", 1)
             return
         }
-        // Ol Onal characters are supplementary Unicode code points (U+1E5D0..U+1E5FF),
-        // represented as UTF-16 surrogate pairs. deleteSurroundingTextInCodePoints(1, 0)
-        // removes the entire Ol Onal character in a single tap on API 24+.
         val deleted = ic.deleteSurroundingTextInCodePoints(1, 0)
         if (!deleted) {
             ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL))
