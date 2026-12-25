@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.media.MediaPlayer
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.animation.AnimatedVisibility
@@ -123,6 +124,12 @@ private fun queryImeStatus(context: Context): ImeStatus {
     return ImeStatus(isEnabled = isEnabled, isSelected = isSelected)
 }
 
+private fun playVoice(context: Context, resId: Int): MediaPlayer? {
+    return MediaPlayer.create(context, resId)?.apply {
+        setOnCompletionListener { it.release() }
+        start()
+    }
+}
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen() {
@@ -148,7 +155,33 @@ fun SettingsScreen() {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val copiedMessage = stringResource(R.string.copied_feedback)
+        DisposableEffect(imeStatus) {
+        val prefs = context.getSharedPreferences("ol_onal_voice", Context.MODE_PRIVATE)
+        val player = when {
+            !imeStatus.isEnabled -> {
+                prefs.edit().putBoolean("setup_pending", true).apply()
+                playVoice(context, R.raw.voice_welcome)
+            }
+            !imeStatus.isSelected -> {
+                prefs.edit().putBoolean("setup_pending", true).apply()
+                playVoice(context, R.raw.voice_select)
+            }
+            prefs.getBoolean("setup_pending", false) -> {
+                prefs.edit().putBoolean("setup_pending", false).apply()
+                playVoice(context, R.raw.voice_done)
+            }
+            else -> null
+        }
+        onDispose {
+            player?.let {
+                runCatching {
+                    if (it.isPlaying) it.stop()
+                    it.release()
+                }
+            }
+        }
+    }
+val copiedMessage = stringResource(R.string.copied_feedback)
 
     Scaffold(
         modifier = Modifier
