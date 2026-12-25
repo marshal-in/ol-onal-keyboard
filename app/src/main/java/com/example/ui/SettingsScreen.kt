@@ -81,6 +81,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -93,6 +94,7 @@ import com.example.ui.theme.KeycapBorder
 import com.example.ui.theme.KeycapFill
 import com.example.ui.theme.NotoSansBengaliFamily
 import com.example.ui.theme.ObsidianBackground
+import com.example.ui.theme.OlOnalFontFamily
 import com.example.ui.theme.SlateSurface
 import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusAmberContainer
@@ -223,6 +225,15 @@ fun SettingsScreen() {
                 // Privacy Assurance Footer Card
                 PrivacyFooterCard()
 
+                // Credit
+                Text(
+                    text = stringResource(R.string.credit_label),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextMuted,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
                 Spacer(modifier = Modifier.height(12.dp))
             }
         }
@@ -237,9 +248,9 @@ private fun HeaderSection() {
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Image(
-                painter = painterResource(id = R.drawable.ic_ol_onal_key_1798161200284),
+                painter = painterResource(id = R.drawable.ol_onal_logo_marshal_horo),
                 contentDescription = stringResource(R.string.app_icon_desc),
-                contentScale = ContentScale.Crop,
+                contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .size(56.dp)
                     .clip(RoundedCornerShape(14.dp))
@@ -511,6 +522,11 @@ private fun TestTypingCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("test_text_field"),
+                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                    fontFamily = OlOnalFontFamily,
+                    fontSize = 20.sp,
+                    lineHeight = 28.sp
+                ),
                 label = {
                     Text(
                         text = stringResource(R.string.test_field_label),
@@ -571,7 +587,8 @@ private fun TestTypingCard(
                                     Text(
                                         text = if (glyph == "\n") "↵" else if (glyph == " ") "␣" else glyph,
                                         color = TextPrimary,
-                                        fontSize = 13.sp
+                                        fontFamily = OlOnalFontFamily,
+                                        fontSize = 15.sp
                                     )
                                     Text(
                                         text = hex,
@@ -682,10 +699,16 @@ private fun ReferenceRowSection(row: OlOnalRow) {
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
+                            text = key.output,
+                            fontFamily = OlOnalFontFamily,
+                            fontSize = 20.sp,
+                            color = TextPrimary
+                        )
+                        Text(
                             text = key.label,
                             fontFamily = NotoSansBengaliFamily,
-                            fontSize = 16.sp,
-                            color = TextPrimary
+                            fontSize = 13.sp,
+                            color = TextSecondary
                         )
                         Text(
                             text = key.hexCode,
