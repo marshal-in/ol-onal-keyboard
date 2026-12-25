@@ -144,6 +144,7 @@ fun SettingsScreen() {
 
     val codePoints by remember(testText) {
         derivedStateOf { emptyList<Pair<String, String>>() }
+       }
 
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
@@ -160,15 +161,15 @@ fun SettingsScreen() {
         val player = when {
             !imeStatus.isEnabled -> {
                 prefs.edit().putBoolean("setup_pending", true).apply()
-                playVoice(context, R.raw.voice_welcome)
+                playVoice(context, R.raw.voice_x5f_welcome)
             }
             !imeStatus.isSelected -> {
                 prefs.edit().putBoolean("setup_pending", true).apply()
-                playVoice(context, R.raw.voice_select)
+                playVoice(context, R.raw.voice_x5f_select)
             }
             prefs.getBoolean("setup_pending", false) -> {
                 prefs.edit().putBoolean("setup_pending", false).apply()
-                playVoice(context, R.raw.voice_done)
+                playVoice(context, R.raw.voice_x5f_done)
             }
             else -> null
         }
@@ -588,7 +589,7 @@ private fun TestTypingCard(
             )
 
             // Unicode Code Point Inspector
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+           if (false) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = stringResource(R.string.codepoints_label),
                     style = MaterialTheme.typography.titleSmall,
