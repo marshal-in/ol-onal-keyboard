@@ -13,6 +13,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,6 +61,8 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -143,7 +146,6 @@ fun SettingsScreen() {
 
     var imeStatus by remember { mutableStateOf(queryImeStatus(context)) }
     var testText by rememberSaveable { mutableStateOf("") }
-    var showReference by rememberSaveable { mutableStateOf(false) }
 
     val codePoints by remember(testText) {
         derivedStateOf { emptyList<Pair<String, String>>() }
@@ -256,11 +258,6 @@ fun SettingsScreen() {
                 // Keyboard Height Card
                 KeyboardHeightCard()
 
-                // Expandable Key Mapping Reference Card
-                KeyMappingReferenceCard(
-                    expanded = showReference,
-                    onToggle = { showReference = !showReference }
-                )
 
                 // Privacy Assurance Footer Card
                 PrivacyFooterCard()
@@ -652,8 +649,36 @@ private fun KeyboardHeightCard() {
     val prefs = remember {
         context.getSharedPreferences("ol_onal_keyboard", Context.MODE_PRIVATE)
     }
+
+    // Height choices like other keyboards: S, M, L, XL.
+    // The stored value is still a percent, so older saved values keep working.
+    val heightOptions = listOf(
+        "S" to 82,
+        "M" to 92,
+        "L" to 102,
+        "XL" to 112
+    )
     var heightPercent by remember {
-        mutableStateOf(prefs.getInt("height_percent", 100).toFloat())
+        val saved = prefs.getInt("height_percent", 92)
+        mutableStateOf(
+            when {
+                saved <= 87 -> 82
+                saved <= 97 -> 92
+                saved <= 107 -> 102
+                else -> 112
+            }
+        )
+    }
+    var keyTextPercent by remember {
+        mutableStateOf(
+            prefs.getInt("key_text_percent", 100).coerceIn(80, 120).toFloat()
+        )
+    }
+    var bottomSpace by remember {
+        mutableStateOf(prefs.getBoolean("bottom_space", false))
+    }
+    var showKeyBorders by remember {
+        mutableStateOf(prefs.getBoolean("show_key_borders", true))
     }
 
     Card(
@@ -677,20 +702,99 @@ private fun KeyboardHeightCard() {
                     color = TextPrimary
                 )
                 Text(
-                    text = "${heightPercent.toInt()}%",
+                    text = heightOptions.first { it.second == heightPercent }.first,
                     style = MaterialTheme.typography.labelLarge,
                     color = TerracottaPrimary
                 )
             }
+            Text(
+                text = "Change overall height of the keyboard",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextMuted
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                heightOptions.forEach { (label, percent) ->
+                    val selected = heightPercent == percent
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (selected) TerracottaPrimary else KeycapFill
+                            )
+                            .border(
+                                1.dp,
+                                if (selected) TerracottaPrimary else KeycapBorder,
+                                RoundedCornerShape(12.dp)
+                            )
+                            .clickable {
+                                heightPercent = percent
+                                prefs.edit()
+                                    .putInt("height_percent", percent)
+                                    .apply()
+                            }
+                            .testTag("keyboard_height_$label"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selected) {
+                                FontWeight.Bold
+                            } else {
+                                FontWeight.Normal
+                            },
+                            color = if (selected) Color.White else TextPrimary
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+            HorizontalDivider(color = KeycapBorder.copy(alpha = 0.6f))
+            Spacer(modifier = Modifier.height(2.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Key text size",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextPrimary
+                )
+                Text(
+                    text = if (keyTextPercent.toInt() == 100) {
+                        "Default"
+                    } else {
+                        "${keyTextPercent.toInt()}%"
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    color = TerracottaPrimary
+                )
+            }
+            Text(
+                text = "Change the size of letters on keys",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextMuted
+            )
 
             Slider(
-                value = heightPercent,
+                value = keyTextPercent,
                 onValueChange = { value ->
-                    heightPercent = value
-                    prefs.edit().putInt("height_percent", value.toInt()).apply()
+                    keyTextPercent = value
+                    prefs.edit()
+                        .putInt("key_text_percent", value.toInt())
+                        .apply()
                 },
                 valueRange = 80f..120f,
-                steps = 7,
+                steps = 3,
                 colors = SliderDefaults.colors(
                     thumbColor = TerracottaPrimary,
                     activeTrackColor = TerracottaPrimary,
@@ -698,7 +802,7 @@ private fun KeyboardHeightCard() {
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("keyboard_height_slider")
+                    .testTag("key_text_size_slider")
             )
 
             Row(
@@ -711,7 +815,7 @@ private fun KeyboardHeightCard() {
                     color = TextMuted
                 )
                 Text(
-                    text = "Normal",
+                    text = "Default",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextMuted
                 )
@@ -719,6 +823,82 @@ private fun KeyboardHeightCard() {
                     text = "Large",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextMuted
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+            HorizontalDivider(color = KeycapBorder.copy(alpha = 0.6f))
+            Spacer(modifier = Modifier.height(2.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Bottom space",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "Add extra space at the bottom",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMuted
+                    )
+                }
+                Switch(
+                    checked = bottomSpace,
+                    onCheckedChange = { checked ->
+                        bottomSpace = checked
+                        prefs.edit().putBoolean("bottom_space", checked).apply()
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = TerracottaPrimary,
+                        uncheckedThumbColor = TextMuted,
+                        uncheckedTrackColor = KeycapFill,
+                        uncheckedBorderColor = KeycapBorder
+                    ),
+                    modifier = Modifier.testTag("bottom_space_switch")
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+            HorizontalDivider(color = KeycapBorder.copy(alpha = 0.6f))
+            Spacer(modifier = Modifier.height(2.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Show key borders",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "Show borders for keys",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMuted
+                    )
+                }
+                Switch(
+                    checked = showKeyBorders,
+                    onCheckedChange = { checked ->
+                        showKeyBorders = checked
+                        prefs.edit()
+                            .putBoolean("show_key_borders", checked)
+                            .apply()
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = TerracottaPrimary,
+                        uncheckedThumbColor = TextMuted,
+                        uncheckedTrackColor = KeycapFill,
+                        uncheckedBorderColor = KeycapBorder
+                    ),
+                    modifier = Modifier.testTag("show_key_borders_switch")
                 )
             }
         }
