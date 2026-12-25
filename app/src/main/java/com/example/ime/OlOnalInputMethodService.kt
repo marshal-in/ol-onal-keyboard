@@ -41,6 +41,7 @@ class OlOnalInputMethodService : InputMethodService() {
     }
 
     private var bengaliTypeface: Typeface? = null
+    private var olOnalTypeface: Typeface? = null
     private var uiTypeface: Typeface? = null
     private var enterKeyView: ImageView? = null
     private var currentImeOptions: Int = EditorInfo.IME_NULL
@@ -49,6 +50,7 @@ class OlOnalInputMethodService : InputMethodService() {
     override fun onCreate() {
         super.onCreate()
         bengaliTypeface = ResourcesCompat.getFont(this, R.font.noto_sans_bengali)
+        olOnalTypeface = ResourcesCompat.getFont(this, R.font.ol_onal)
         uiTypeface = ResourcesCompat.getFont(this, R.font.plus_jakarta_sans)
     }
 
@@ -295,7 +297,7 @@ class OlOnalInputMethodService : InputMethodService() {
             text = getString(R.string.key_space_label)
             setTextColor(Color.parseColor(COLOR_SUBTLE_LABEL))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            typeface = uiTypeface ?: Typeface.DEFAULT
+            typeface = bengaliTypeface ?: Typeface.DEFAULT
             gravity = Gravity.CENTER
             isClickable = true
             isFocusable = true
@@ -346,10 +348,11 @@ class OlOnalInputMethodService : InputMethodService() {
 
     private fun createCharacterKey(key: OlOnalKey, textSizeSp: Float): TextView {
         return TextView(this).apply {
-            text = key.label
+            val isOlOnal = key.codePoint in 0x1E5D0..0x1E5FF
+            text = if (isOlOnal) key.output else key.label
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, textSizeSp)
-            typeface = bengaliTypeface ?: Typeface.DEFAULT
+            typeface = if (isOlOnal) olOnalTypeface ?: Typeface.DEFAULT else bengaliTypeface ?: Typeface.DEFAULT
             includeFontPadding = false
             gravity = Gravity.CENTER
             maxLines = 1
