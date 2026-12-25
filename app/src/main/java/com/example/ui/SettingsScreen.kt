@@ -143,7 +143,7 @@ fun SettingsScreen() {
     var showReference by rememberSaveable { mutableStateOf(false) }
 
     val codePoints by remember(testText) {
-        derivedStateOf { emptyList() }
+        derivedStateOf { emptyList<Pair<String, String>>() }
 
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
