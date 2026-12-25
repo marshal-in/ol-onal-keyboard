@@ -119,7 +119,7 @@ class OlOnalInputMethodService : InputMethodService() {
             )
         }
 
-        // Row 6: Signs & punctuation + wide মুছো backspace key
+        // Row 6: Signs & punctuation + wide backspace key
         root.addView(
             buildSignsAndBackspaceRow(
                 rowHeightPx = letterRowHeight,
@@ -383,28 +383,10 @@ class OlOnalInputMethodService : InputMethodService() {
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        val label = TextView(this).apply {
-            text = getString(R.string.key_backspace_label)
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            typeface = bengaliTypeface ?: Typeface.DEFAULT
-            includeFontPadding = false
-            maxLines = 1
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
 
         container.addView(
             icon,
-            LinearLayout.LayoutParams(dp(18), dp(18)).apply {
-                rightMargin = dp(4)
-            }
-        )
-        container.addView(
-            label,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
+            LinearLayout.LayoutParams(dp(18), dp(18))
         )
 
         container.setOnTouchListener { view, event ->
