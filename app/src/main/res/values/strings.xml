@@ -1,19 +1,18 @@
 <resources>
     <string name="app_name">Ol Onal Keyboard</string>
     <string name="ime_name">Ol Onal Keyboard</string>
-    <string name="subtype_ol_onal_bn">Ol Onal (Bengali labels)</string>
+    <string name="subtype_ol_onal_bn">Ol Onal</string>
 
     <!-- Keyboard accessibility labels -->
     <string name="key_space_label">Ol Onal</string>
     <string name="key_space_desc">Space</string>
-    <string name="key_backspace_label">মুছো</string>
     <string name="key_backspace_desc">Backspace, delete character. Hold to repeat.</string>
     <string name="key_globe_desc">Switch keyboard</string>
     <string name="key_enter_desc">Enter</string>
     <string name="key_output_desc">%1$s, types Ol Onal character</string>
 
     <!-- Settings screen strings -->
-    <string name="settings_subtitle">Offline native keyboard with Bengali labels for Ol Onal Unicode script.</string>
+    <string name="settings_subtitle">Offline native keyboard for Ol Onal Unicode script.</string>
     <string name="privacy_badge">Offline • No Data • No Ads</string>
     <string name="status_title">Keyboard Status</string>
     <string name="status_enabled">Enabled in Settings</string>
@@ -44,4 +43,5 @@
     <string name="app_icon_desc">Ol Onal Keyboard icon</string>
     <string name="privacy_section_title">Built for Privacy</string>
     <string name="privacy_section_body">This keyboard requests zero network permissions, collects no keystrokes, and contains no ads or trackers. Everything stays on your device.</string>
+    <string name="credit_label">Created by:MARSHAL HORO</string>
 </resources>
