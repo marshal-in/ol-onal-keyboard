@@ -1,6 +1,7 @@
 package com.example.ime
 
 import android.annotation.SuppressLint
+import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
@@ -48,6 +49,13 @@ class OlOnalInputMethodService : InputMethodService() {
     private var olOnalTypeface: Typeface? = null
     private var uiTypeface: Typeface? = null
     private var enterKeyView: ImageView? = null
+
+    private val heightPrefsListener =
+        SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == "height_percent" && isInputViewShown) {
+                setInputView(onCreateInputView())
+            }
+        }
     private var currentImeOptions: Int = EditorInfo.IME_NULL
     private var currentInputType: Int = 0
 
@@ -56,6 +64,8 @@ class OlOnalInputMethodService : InputMethodService() {
         bengaliTypeface = ResourcesCompat.getFont(this, R.font.noto_sans_bengali)
         olOnalTypeface = ResourcesCompat.getFont(this, R.font.ol_onal)
         uiTypeface = ResourcesCompat.getFont(this, R.font.plus_jakarta_sans)
+        getSharedPreferences("ol_onal_keyboard", MODE_PRIVATE)
+            .registerOnSharedPreferenceChangeListener(heightPrefsListener)
     }
 
     override fun onCreateInputView(): View {
@@ -85,8 +95,11 @@ class OlOnalInputMethodService : InputMethodService() {
         root.addView(topBorder)
 
         val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val letterRowHeight = dp(if (isLandscape) 38 else 46)
-        val bottomRowHeight = dp(if (isLandscape) 40 else 48)
+        val heightPercent = getSharedPreferences("ol_onal_keyboard", MODE_PRIVATE)
+            .getInt("height_percent", 100)
+            .coerceIn(80, 120)
+        val letterRowHeight = dp((if (isLandscape) 38 else 46) * heightPercent / 100)
+        val bottomRowHeight = dp((if (isLandscape) 40 else 48) * heightPercent / 100)
         val rowGap = dp(if (isLandscape) 3 else 5)
         val keyGap = dp(3)
 
@@ -311,6 +324,8 @@ class OlOnalInputMethodService : InputMethodService() {
 
     override fun onDestroy() {
         stopBackspaceRepeat()
+        getSharedPreferences("ol_onal_keyboard", MODE_PRIVATE)
+            .unregisterOnSharedPreferenceChangeListener(heightPrefsListener)
         super.onDestroy()
     }
 
