@@ -55,6 +55,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -130,6 +132,7 @@ private fun playVoice(context: Context, resId: Int): MediaPlayer? {
         start()
     }
 }
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen() {
@@ -144,7 +147,7 @@ fun SettingsScreen() {
 
     val codePoints by remember(testText) {
         derivedStateOf { emptyList<Pair<String, String>>() }
-       }
+    }
 
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
@@ -156,7 +159,7 @@ fun SettingsScreen() {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-        DisposableEffect(imeStatus) {
+    DisposableEffect(imeStatus) {
         val prefs = context.getSharedPreferences("ol_onal_voice", Context.MODE_PRIVATE)
         val player = when {
             !imeStatus.isEnabled -> {
@@ -182,7 +185,8 @@ fun SettingsScreen() {
             }
         }
     }
-val copiedMessage = stringResource(R.string.copied_feedback)
+
+    val copiedMessage = stringResource(R.string.copied_feedback)
 
     Scaffold(
         modifier = Modifier
@@ -248,6 +252,9 @@ val copiedMessage = stringResource(R.string.copied_feedback)
                         }
                     }
                 )
+
+                // Keyboard Height Card
+                KeyboardHeightCard()
 
                 // Expandable Key Mapping Reference Card
                 KeyMappingReferenceCard(
@@ -589,7 +596,7 @@ private fun TestTypingCard(
             )
 
             // Unicode Code Point Inspector
-           if (false) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (false) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = stringResource(R.string.codepoints_label),
                     style = MaterialTheme.typography.titleSmall,
@@ -634,6 +641,85 @@ private fun TestTypingCard(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KeyboardHeightCard() {
+    val context = LocalContext.current
+    val prefs = remember {
+        context.getSharedPreferences("ol_onal_keyboard", Context.MODE_PRIVATE)
+    }
+    var heightPercent by remember {
+        mutableStateOf(prefs.getInt("height_percent", 100).toFloat())
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = SlateSurface),
+        border = BorderStroke(1.dp, KeycapBorder.copy(alpha = 0.7f))
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Keyboard height",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextPrimary
+                )
+                Text(
+                    text = "${heightPercent.toInt()}%",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = TerracottaPrimary
+                )
+            }
+
+            Slider(
+                value = heightPercent,
+                onValueChange = { value ->
+                    heightPercent = value
+                    prefs.edit().putInt("height_percent", value.toInt()).apply()
+                },
+                valueRange = 80f..120f,
+                steps = 7,
+                colors = SliderDefaults.colors(
+                    thumbColor = TerracottaPrimary,
+                    activeTrackColor = TerracottaPrimary,
+                    inactiveTrackColor = KeycapBorder
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("keyboard_height_slider")
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Small",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextMuted
+                )
+                Text(
+                    text = "Normal",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextMuted
+                )
+                Text(
+                    text = "Large",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextMuted
+                )
             }
         }
     }
