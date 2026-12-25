@@ -136,8 +136,7 @@ fun SettingsScreen() {
     var showReference by rememberSaveable { mutableStateOf(false) }
 
     val codePoints by remember(testText) {
-        derivedStateOf { OlOnalLayout.inspectCodePoints(testText) }
-    }
+        derivedStateOf { emptyList() }
 
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
