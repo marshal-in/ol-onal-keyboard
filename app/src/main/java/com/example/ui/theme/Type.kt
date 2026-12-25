@@ -15,7 +15,10 @@ val PlusJakartaSansFamily = FontFamily(
 val NotoSansBengaliFamily = FontFamily(
     Font(R.font.noto_sans_bengali, FontWeight.Normal)
 )
-
+val OlOnalFontFamily = FontFamily(
+    Font(R.font.ol_onal, FontWeight.Normal),
+    Font(R.font.ol_onal, FontWeight.Bold)
+)
 val OlOnalTypography = Typography(
     headlineMedium = TextStyle(
         fontFamily = PlusJakartaSansFamily,
