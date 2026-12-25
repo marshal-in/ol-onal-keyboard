@@ -459,14 +459,14 @@ class OlOnalInputMethodService : InputMethodService() {
                     createActionTextKey("?123", "সিম্বল পেজ", 15f, uiTypeface) {
                         showPage(KeyboardPage.SYMBOLS)
                     },
-                    1.25f, keyGapPx, leftMargin = false, rightMargin = true
+                    1.25f, keyGapPx, hasLeftMargin = false, hasRightMargin = true
                 )
                 addWeightedKey(
                     row,
                     createActionTextKey("😊", "ইমোজি পেজ", 20f, null) {
                         showPage(KeyboardPage.EMOJI)
                     },
-                    1f, keyGapPx, leftMargin = true, rightMargin = true
+                    1f, keyGapPx, hasLeftMargin = true, hasRightMargin = true
                 )
             }
             KeyboardPage.SYMBOLS -> {
@@ -475,14 +475,14 @@ class OlOnalInputMethodService : InputMethodService() {
                     createActionTextKey(mainPageLabel, "মূল পেজ", 20f, olOnalTypeface) {
                         showPage(KeyboardPage.MAIN)
                     },
-                    1.25f, keyGapPx, leftMargin = false, rightMargin = true
+                    1.25f, keyGapPx, hasLeftMargin = false, hasRightMargin = true
                 )
                 addWeightedKey(
                     row,
                     createActionTextKey("😊", "ইমোজি পেজ", 20f, null) {
                         showPage(KeyboardPage.EMOJI)
                     },
-                    1f, keyGapPx, leftMargin = true, rightMargin = true
+                    1f, keyGapPx, hasLeftMargin = true, hasRightMargin = true
                 )
             }
             KeyboardPage.EMOJI -> {
@@ -491,14 +491,14 @@ class OlOnalInputMethodService : InputMethodService() {
                     createActionTextKey(mainPageLabel, "মূল পেজ", 20f, olOnalTypeface) {
                         showPage(KeyboardPage.MAIN)
                     },
-                    1.25f, keyGapPx, leftMargin = false, rightMargin = true
+                    1.25f, keyGapPx, hasLeftMargin = false, hasRightMargin = true
                 )
                 addWeightedKey(
                     row,
                     createActionTextKey("?123", "সিম্বল পেজ", 15f, uiTypeface) {
                         showPage(KeyboardPage.SYMBOLS)
                     },
-                    1f, keyGapPx, leftMargin = true, rightMargin = true
+                    1f, keyGapPx, hasLeftMargin = true, hasRightMargin = true
                 )
             }
         }
@@ -521,7 +521,7 @@ class OlOnalInputMethodService : InputMethodService() {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         globeKey.addView(globeIcon, LinearLayout.LayoutParams(dp(22), dp(22)))
-        addWeightedKey(row, globeKey, 1f, keyGapPx, leftMargin = true, rightMargin = true)
+        addWeightedKey(row, globeKey, 1f, keyGapPx, hasLeftMargin = true, hasRightMargin = true)
 
         // Wide spacebar
         val spaceKey = TextView(this).apply {
@@ -539,7 +539,7 @@ class OlOnalInputMethodService : InputMethodService() {
                 commitOutput(" ")
             }
         }
-        addWeightedKey(row, spaceKey, 3.4f, keyGapPx, leftMargin = true, rightMargin = true)
+        addWeightedKey(row, spaceKey, 3.4f, keyGapPx, hasLeftMargin = true, hasRightMargin = true)
 
         // Danda key beside the spacebar, like other Bengali keyboards
         addWeightedKey(
@@ -547,7 +547,7 @@ class OlOnalInputMethodService : InputMethodService() {
             createActionTextKey("।", "দাঁড়ি", 19f, bengaliTypeface) {
                 commitOutput("।")
             },
-            0.85f, keyGapPx, leftMargin = true, rightMargin = true
+            0.85f, keyGapPx, hasLeftMargin = true, hasRightMargin = true
         )
 
         // Enter key
@@ -569,7 +569,7 @@ class OlOnalInputMethodService : InputMethodService() {
         }
         enterKeyView = enterIcon
         enterContainer.addView(enterIcon, LinearLayout.LayoutParams(dp(22), dp(22)))
-        addWeightedKey(row, enterContainer, 1.5f, keyGapPx, leftMargin = true, rightMargin = false)
+        addWeightedKey(row, enterContainer, 1.5f, keyGapPx, hasLeftMargin = true, hasRightMargin = false)
 
         return row
     }
@@ -579,16 +579,16 @@ class OlOnalInputMethodService : InputMethodService() {
         keyView: View,
         weight: Float,
         keyGapPx: Int,
-        leftMargin: Boolean,
-        rightMargin: Boolean
+        hasLeftMargin: Boolean,
+        hasRightMargin: Boolean
     ) {
         val params = LinearLayout.LayoutParams(
             0,
             ViewGroup.LayoutParams.MATCH_PARENT,
             weight
         ).apply {
-            if (leftMargin) leftMargin = keyGapPx / 2
-            if (rightMargin) rightMargin = keyGapPx / 2
+            if (hasLeftMargin) leftMargin = keyGapPx / 2
+            if (hasRightMargin) rightMargin = keyGapPx / 2
         }
         row.addView(keyView, params)
     }
