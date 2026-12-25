@@ -1,7 +1,6 @@
 package com.example.ime
 
 import android.annotation.SuppressLint
-import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
@@ -49,13 +48,6 @@ class OlOnalInputMethodService : InputMethodService() {
     private var olOnalTypeface: Typeface? = null
     private var uiTypeface: Typeface? = null
     private var enterKeyView: ImageView? = null
-
-    private val heightPrefsListener =
-        SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == "height_percent" && isInputViewShown) {
-                setInputView(onCreateInputView())
-            }
-        }
     private var currentImeOptions: Int = EditorInfo.IME_NULL
     private var currentInputType: Int = 0
 
@@ -64,8 +56,6 @@ class OlOnalInputMethodService : InputMethodService() {
         bengaliTypeface = ResourcesCompat.getFont(this, R.font.noto_sans_bengali)
         olOnalTypeface = ResourcesCompat.getFont(this, R.font.ol_onal)
         uiTypeface = ResourcesCompat.getFont(this, R.font.plus_jakarta_sans)
-        getSharedPreferences("ol_onal_keyboard", MODE_PRIVATE)
-            .registerOnSharedPreferenceChangeListener(heightPrefsListener)
     }
 
     override fun onCreateInputView(): View {
@@ -95,11 +85,8 @@ class OlOnalInputMethodService : InputMethodService() {
         root.addView(topBorder)
 
         val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val heightPercent = getSharedPreferences("ol_onal_keyboard", MODE_PRIVATE)
-            .getInt("height_percent", 100)
-            .coerceIn(80, 120)
-        val letterRowHeight = dp((if (isLandscape) 38 else 46) * heightPercent / 100)
-        val bottomRowHeight = dp((if (isLandscape) 40 else 48) * heightPercent / 100)
+        val letterRowHeight = dp(if (isLandscape) 38 else 46)
+        val bottomRowHeight = dp(if (isLandscape) 40 else 48)
         val rowGap = dp(if (isLandscape) 3 else 5)
         val keyGap = dp(3)
 
@@ -324,8 +311,6 @@ class OlOnalInputMethodService : InputMethodService() {
 
     override fun onDestroy() {
         stopBackspaceRepeat()
-        getSharedPreferences("ol_onal_keyboard", MODE_PRIVATE)
-            .unregisterOnSharedPreferenceChangeListener(heightPrefsListener)
         super.onDestroy()
     }
 
@@ -459,14 +444,14 @@ class OlOnalInputMethodService : InputMethodService() {
                     createActionTextKey("?123", "সিম্বল পেজ", 15f, uiTypeface) {
                         showPage(KeyboardPage.SYMBOLS)
                     },
-                    1.25f, keyGapPx, hasLeftMargin = false, hasRightMargin = true
+                    1.25f, keyGapPx, leftMargin = false, rightMargin = true
                 )
                 addWeightedKey(
                     row,
                     createActionTextKey("😊", "ইমোজি পেজ", 20f, null) {
                         showPage(KeyboardPage.EMOJI)
                     },
-                    1f, keyGapPx, hasLeftMargin = true, hasRightMargin = true
+                    1f, keyGapPx, leftMargin = true, rightMargin = true
                 )
             }
             KeyboardPage.SYMBOLS -> {
@@ -475,14 +460,14 @@ class OlOnalInputMethodService : InputMethodService() {
                     createActionTextKey(mainPageLabel, "মূল পেজ", 20f, olOnalTypeface) {
                         showPage(KeyboardPage.MAIN)
                     },
-                    1.25f, keyGapPx, hasLeftMargin = false, hasRightMargin = true
+                    1.25f, keyGapPx, leftMargin = false, rightMargin = true
                 )
                 addWeightedKey(
                     row,
                     createActionTextKey("😊", "ইমোজি পেজ", 20f, null) {
                         showPage(KeyboardPage.EMOJI)
                     },
-                    1f, keyGapPx, hasLeftMargin = true, hasRightMargin = true
+                    1f, keyGapPx, leftMargin = true, rightMargin = true
                 )
             }
             KeyboardPage.EMOJI -> {
@@ -491,14 +476,14 @@ class OlOnalInputMethodService : InputMethodService() {
                     createActionTextKey(mainPageLabel, "মূল পেজ", 20f, olOnalTypeface) {
                         showPage(KeyboardPage.MAIN)
                     },
-                    1.25f, keyGapPx, hasLeftMargin = false, hasRightMargin = true
+                    1.25f, keyGapPx, leftMargin = false, rightMargin = true
                 )
                 addWeightedKey(
                     row,
                     createActionTextKey("?123", "সিম্বল পেজ", 15f, uiTypeface) {
                         showPage(KeyboardPage.SYMBOLS)
                     },
-                    1f, keyGapPx, hasLeftMargin = true, hasRightMargin = true
+                    1f, keyGapPx, leftMargin = true, rightMargin = true
                 )
             }
         }
@@ -521,7 +506,7 @@ class OlOnalInputMethodService : InputMethodService() {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         globeKey.addView(globeIcon, LinearLayout.LayoutParams(dp(22), dp(22)))
-        addWeightedKey(row, globeKey, 1f, keyGapPx, hasLeftMargin = true, hasRightMargin = true)
+        addWeightedKey(row, globeKey, 1f, keyGapPx, leftMargin = true, rightMargin = true)
 
         // Wide spacebar
         val spaceKey = TextView(this).apply {
@@ -539,7 +524,7 @@ class OlOnalInputMethodService : InputMethodService() {
                 commitOutput(" ")
             }
         }
-        addWeightedKey(row, spaceKey, 3.4f, keyGapPx, hasLeftMargin = true, hasRightMargin = true)
+        addWeightedKey(row, spaceKey, 3.4f, keyGapPx, leftMargin = true, rightMargin = true)
 
         // Danda key beside the spacebar, like other Bengali keyboards
         addWeightedKey(
@@ -547,7 +532,7 @@ class OlOnalInputMethodService : InputMethodService() {
             createActionTextKey("।", "দাঁড়ি", 19f, bengaliTypeface) {
                 commitOutput("।")
             },
-            0.85f, keyGapPx, hasLeftMargin = true, hasRightMargin = true
+            0.85f, keyGapPx, leftMargin = true, rightMargin = true
         )
 
         // Enter key
@@ -569,7 +554,7 @@ class OlOnalInputMethodService : InputMethodService() {
         }
         enterKeyView = enterIcon
         enterContainer.addView(enterIcon, LinearLayout.LayoutParams(dp(22), dp(22)))
-        addWeightedKey(row, enterContainer, 1.5f, keyGapPx, hasLeftMargin = true, hasRightMargin = false)
+        addWeightedKey(row, enterContainer, 1.5f, keyGapPx, leftMargin = true, rightMargin = false)
 
         return row
     }
@@ -579,16 +564,16 @@ class OlOnalInputMethodService : InputMethodService() {
         keyView: View,
         weight: Float,
         keyGapPx: Int,
-        hasLeftMargin: Boolean,
-        hasRightMargin: Boolean
+        leftMargin: Boolean,
+        rightMargin: Boolean
     ) {
         val params = LinearLayout.LayoutParams(
             0,
             ViewGroup.LayoutParams.MATCH_PARENT,
             weight
         ).apply {
-            if (hasLeftMargin) leftMargin = keyGapPx / 2
-            if (hasRightMargin) rightMargin = keyGapPx / 2
+            if (leftMargin) leftMargin = keyGapPx / 2
+            if (rightMargin) rightMargin = keyGapPx / 2
         }
         row.addView(keyView, params)
     }
