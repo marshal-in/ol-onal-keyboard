@@ -1,4 +1,4 @@
-// Ol Onal Keyboard service. Fixed build: tools panel, height, navigation bar.
+// Ol Onal Keyboard service v3: in-keyboard themes, drag resize, marked 80% size.
 package com.example.ime
 
 import android.annotation.SuppressLint
@@ -45,10 +45,11 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.example.R
 import java.io.File
+import kotlin.math.roundToInt
 
 class OlOnalInputMethodService : InputMethodService() {
 
-    private enum class KeyboardPage { MAIN, SYMBOLS, EMOJI, TOOLS }
+    private enum class KeyboardPage { MAIN, SYMBOLS, EMOJI, TOOLS, THEMES, RESIZE }
 
     // One neat set of colours per theme. The settings screen shows the
     // same theme ids: dark, light, green, blue, purple, maroon, custom.
@@ -186,6 +187,12 @@ class OlOnalInputMethodService : InputMethodService() {
     private var keyPreviewPopup: PopupWindow? = null
     private var keyPreviewText: TextView? = null
     private var keyPreviewAnchor: View? = null
+    private var currentHeightPercent: Int = 80
+    private var resizeStartRawY: Float = 0f
+    private var resizeStartPercent: Int = 80
+    private var resizeBaseRootHeight: Int = 0
+    private var resizeRowViews: List<View> = emptyList()
+    private var resizeBaseRowHeights: List<Int> = emptyList()
 
     private val heightPrefsListener =
         SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -228,9 +235,12 @@ class OlOnalInputMethodService : InputMethodService() {
     override fun onCreateInputView(): View {
         enterKeyView = null
         val sizePrefs = getSharedPreferences("ol_onal_keyboard", MODE_PRIVATE)
+        // 80 percent is the size and position the user marked as
+        // suitable, so it is the normal size and the Reset size.
         val heightPercent = sizePrefs
-            .getInt("height_percent", 92)
-            .coerceIn(80, 120)
+            .getInt("height_percent", 80)
+            .coerceIn(70, 120)
+        currentHeightPercent = heightPercent
         keyTextScale = sizePrefs
             .getInt("key_text_percent", 100)
             .coerceIn(80, 120) / 100f
@@ -261,7 +271,12 @@ class OlOnalInputMethodService : InputMethodService() {
             resources.displayMetrics.heightPixels *
                 if (isLandscape) 0.70f else 0.52f
             ).toInt()
-        val toolbarHeightPx = if (showToolbar) dp(38) else 0
+        val isResizePage = currentPage == KeyboardPage.RESIZE
+        val toolbarHeightPx = when {
+            isResizePage -> dp(44)
+            showToolbar -> dp(38)
+            else -> 0
+        }
         val fixedHeightPx = rowGap * 6 + dp(if (bottomSpace) 47 else 19) +
             toolbarHeightPx
         val availableRowsPx = maxKeyboardHeightPx - fixedHeightPx
@@ -293,7 +308,9 @@ class OlOnalInputMethodService : InputMethodService() {
             setPadding(sidePad, topPad, sidePad, bottomPad)
         }
 
-        if (showToolbar) {
+        if (isResizePage) {
+            root.addView(buildResizeBar(toolbarHeightPx))
+        } else if (showToolbar) {
             root.addView(buildToolbar(toolbarHeightPx))
         }
 
@@ -313,6 +330,8 @@ class OlOnalInputMethodService : InputMethodService() {
             KeyboardPage.SYMBOLS -> addSymbolRows(root, isLandscape, letterRowHeight, rowGap, keyGap)
             KeyboardPage.EMOJI -> addEmojiRows(root, letterRowHeight, rowGap, keyGap)
             KeyboardPage.TOOLS -> addToolsRows(root, letterRowHeight, rowGap, keyGap)
+            KeyboardPage.THEMES -> addThemeRows(root, letterRowHeight, rowGap, keyGap)
+            KeyboardPage.RESIZE -> addMainRows(root, isLandscape, letterRowHeight, rowGap, keyGap)
         }
 
         root.addView(
@@ -330,7 +349,13 @@ class OlOnalInputMethodService : InputMethodService() {
             // Grow the keyboard by exactly the part hidden behind the
             // navigation bar and put that space below the bottom row,
             // so the whole bottom row sits above the bar.
-            val wantedHeight = totalKeyboardHeightPx + navInsets.bottom
+            // During drag resize the live percent differs from the
+            // percent this view was built with, so scale the rows
+            // part of the height instead of snapping back.
+            val scaledTotalPx = fixedHeightPx +
+                (totalKeyboardHeightPx - fixedHeightPx) *
+                currentHeightPercent / heightPercent
+            val wantedHeight = scaledTotalPx + navInsets.bottom
             val params = view.layoutParams
             if (params != null && params.height != wantedHeight) {
                 params.height = wantedHeight
@@ -694,7 +719,7 @@ class OlOnalInputMethodService : InputMethodService() {
                     createActionTextKey(mainPageLabel, "মূল পেজ", 13f, uiTypeface) {
                         showPage(KeyboardPage.MAIN)
                     },
-                    1.6f, keyGapPx, hasLeftMargin = false, hasRightMargin = true
+                    1.85f, keyGapPx, hasLeftMargin = false, hasRightMargin = true
                 )
                 addWeightedKey(
                     row,
@@ -710,7 +735,7 @@ class OlOnalInputMethodService : InputMethodService() {
                     createActionTextKey(mainPageLabel, "মূল পেজ", 13f, uiTypeface) {
                         showPage(KeyboardPage.MAIN)
                     },
-                    1.6f, keyGapPx, hasLeftMargin = false, hasRightMargin = true
+                    1.85f, keyGapPx, hasLeftMargin = false, hasRightMargin = true
                 )
                 addWeightedKey(
                     row,
@@ -720,13 +745,13 @@ class OlOnalInputMethodService : InputMethodService() {
                     1f, keyGapPx, hasLeftMargin = true, hasRightMargin = true
                 )
             }
-            KeyboardPage.TOOLS -> {
+            KeyboardPage.TOOLS, KeyboardPage.THEMES, KeyboardPage.RESIZE -> {
                 addWeightedKey(
                     row,
-                    createActionTextKey(mainPageLabel, "মূল পেজ", 13f, uiTypeface) {
+                    createActionTextKey(mainPageLabel, "মূল পেজ", 11f, uiTypeface) {
                         showPage(KeyboardPage.MAIN)
                     },
-                    1.6f, keyGapPx, hasLeftMargin = false, hasRightMargin = true
+                    1.85f, keyGapPx, hasLeftMargin = false, hasRightMargin = true
                 )
                 addWeightedKey(
                     row,
@@ -938,8 +963,7 @@ class OlOnalInputMethodService : InputMethodService() {
         val tools: List<List<Triple<String, String, () -> Unit>>> = listOf(
             listOf(
                 Triple("🎨", "Theme") {
-                    showPage(KeyboardPage.MAIN)
-                    openAppSettings()
+                    showPage(KeyboardPage.THEMES)
                 },
                 Triple("📋", "Paste") {
                     pasteClipboard()
@@ -968,8 +992,8 @@ class OlOnalInputMethodService : InputMethodService() {
                 Triple("▶", "Cursor") {
                     sendCursorKey(KeyEvent.KEYCODE_DPAD_RIGHT)
                 },
-                Triple("🌐", "Switch") {
-                    switchKeyboard()
+                Triple("↕", "Resize") {
+                    showPage(KeyboardPage.RESIZE)
                 }
             ),
             listOf(
@@ -1041,6 +1065,259 @@ class OlOnalInputMethodService : InputMethodService() {
             }
             root.addView(row)
         }
+    }
+
+
+    // Theme picker inside the keyboard itself, so tapping Theme in
+    // the tools panel always shows the themes straight away. The
+    // Photo choice uses the saved photo, or opens the app where the
+    // photo and its visibility sliders live.
+    private fun addThemeRows(
+        root: LinearLayout,
+        rowHeightPx: Int,
+        rowGapPx: Int,
+        keyGapPx: Int
+    ) {
+        val prefs = getSharedPreferences("ol_onal_keyboard", MODE_PRIVATE)
+        val selectedId = prefs.getString("theme_id", "dark") ?: "dark"
+        val hasPhoto = !prefs.getString("theme_image_path", null).isNullOrEmpty()
+        val panelRowHeight = rowHeightPx * 3 + rowGapPx * 2
+        val themeRows: List<List<Triple<String, String, Int>>> = listOf(
+            listOf(
+                Triple("dark", "Dark", Color.parseColor("#12151B")),
+                Triple("light", "Light", Color.parseColor("#EEF1F6")),
+                Triple("green", "Green", Color.parseColor("#0E241A")),
+                Triple("blue", "Blue", Color.parseColor("#0D1B2E"))
+            ),
+            listOf(
+                Triple("purple", "Purple", Color.parseColor("#1D1430")),
+                Triple("maroon", "Maroon", Color.parseColor("#2A1215")),
+                Triple("custom", "Photo", Color.parseColor("#D97757")),
+                Triple("back", "Back", currentTheme.keyAction)
+            )
+        )
+        for (themeRow in themeRows) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    panelRowHeight
+                ).apply {
+                    bottomMargin = rowGapPx
+                }
+            }
+            themeRow.forEachIndexed { index, theme ->
+                val isSelected = theme.first == selectedId
+                val button = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    isClickable = true
+                    isFocusable = true
+                    background = keyBackground(currentTheme.keyChar)
+                    contentDescription = theme.second
+                    setOnClickListener { view ->
+                        view.performHapticFeedback(
+                            HapticFeedbackConstants.KEYBOARD_TAP
+                        )
+                        when {
+                            theme.first == "back" ->
+                                showPage(KeyboardPage.TOOLS)
+                            theme.first == "custom" && !hasPhoto ->
+                                openAppSettings()
+                            else -> prefs.edit()
+                                .putString("theme_id", theme.first)
+                                .apply()
+                        }
+                    }
+                }
+                button.addView(
+                    View(this).apply {
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.OVAL
+                            setColor(theme.third)
+                            setStroke(
+                                dp(if (isSelected) 3 else 1),
+                                if (isSelected) {
+                                    Color.parseColor("#D97757")
+                                } else {
+                                    currentTheme.divider
+                                }
+                            )
+                        }
+                    },
+                    LinearLayout.LayoutParams(dp(36), dp(36))
+                )
+                button.addView(
+                    TextView(this).apply {
+                        text = if (isSelected) {
+                            "✓ " + theme.second
+                        } else {
+                            theme.second
+                        }
+                        setTextColor(
+                            if (isSelected) {
+                                Color.parseColor("#D97757")
+                            } else {
+                                currentTheme.subtleText
+                            }
+                        )
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                        includeFontPadding = false
+                        gravity = Gravity.CENTER
+                        setPadding(0, dp(6), 0, 0)
+                    }
+                )
+                addWeightedKey(
+                    row,
+                    button,
+                    1f,
+                    keyGapPx,
+                    hasLeftMargin = index > 0,
+                    hasRightMargin = index < themeRow.lastIndex
+                )
+            }
+            root.addView(row)
+        }
+    }
+
+    // Gboard-style resize bar: drag the middle handle up to make the
+    // keyboard taller and down to make it shorter. Done saves the
+    // size, Reset returns to the marked suitable size of 80 percent.
+    @SuppressLint("ClickableViewAccessibility")
+    private fun buildResizeBar(heightPx: Int): LinearLayout {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                heightPx
+            )
+        }
+        val prefs = getSharedPreferences("ol_onal_keyboard", MODE_PRIVATE)
+
+        fun resizeButton(label: String, weight: Float, action: () -> Unit) {
+            val button = TextView(this).apply {
+                text = label
+                setTextColor(currentTheme.text)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                includeFontPadding = false
+                gravity = Gravity.CENTER
+                isClickable = true
+                isFocusable = true
+                background = keyBackground(currentTheme.keyAction)
+                setOnClickListener { view ->
+                    view.performHapticFeedback(
+                        HapticFeedbackConstants.KEYBOARD_TAP
+                    )
+                    action()
+                }
+            }
+            bar.addView(
+                button,
+                LinearLayout.LayoutParams(
+                    0,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    weight
+                ).apply {
+                    leftMargin = dp(3)
+                    rightMargin = dp(3)
+                    topMargin = dp(3)
+                    bottomMargin = dp(3)
+                }
+            )
+        }
+
+        resizeButton("↺ Reset", 1.2f) {
+            currentHeightPercent = 80
+            prefs.edit().putInt("height_percent", 80).apply()
+            showPage(KeyboardPage.RESIZE)
+        }
+
+        val handle = TextView(this).apply {
+            text = "↕ " + currentHeightPercent + "%"
+            setTextColor(currentTheme.text)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            includeFontPadding = false
+            gravity = Gravity.CENTER
+            contentDescription = "Drag up or down to resize keyboard"
+        }
+        handle.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    val rootView = (view.parent as? View)?.parent
+                        as? LinearLayout
+                    if (rootView != null && rootView.childCount > 2) {
+                        resizeRowViews = (2 until rootView.childCount).map {
+                            rootView.getChildAt(it)
+                        }
+                        resizeBaseRowHeights = resizeRowViews.map {
+                            it.layoutParams.height
+                        }
+                        resizeBaseRootHeight = rootView.layoutParams.height
+                    }
+                    resizeStartRawY = event.rawY
+                    resizeStartPercent = currentHeightPercent
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val density = resources.displayMetrics.density
+                    val draggedDp = (resizeStartRawY - event.rawY) / density
+                    val newPercent = (resizeStartPercent + draggedDp / 3f)
+                        .roundToInt()
+                        .coerceIn(70, 120)
+                    if (newPercent != currentHeightPercent) {
+                        currentHeightPercent = newPercent
+                        handle.text = "↕ " + newPercent + "%"
+                        val rootView = (view.parent as? View)?.parent
+                            as? LinearLayout
+                        if (rootView != null &&
+                            resizeStartPercent > 0 &&
+                            resizeRowViews.isNotEmpty()
+                        ) {
+                            val factor = newPercent.toFloat() /
+                                resizeStartPercent.toFloat()
+                            var totalDiff = 0
+                            resizeRowViews.forEachIndexed { index, rowView ->
+                                val base = resizeBaseRowHeights[index]
+                                val newHeight = maxOf(
+                                    dp(18),
+                                    (base * factor).roundToInt()
+                                )
+                                totalDiff += newHeight - base
+                                rowView.layoutParams.height = newHeight
+                            }
+                            rootView.layoutParams.height =
+                                resizeBaseRootHeight + totalDiff
+                            rootView.requestLayout()
+                        }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    prefs.edit()
+                        .putInt("height_percent", currentHeightPercent)
+                        .apply()
+                    true
+                }
+                else -> false
+            }
+        }
+        bar.addView(
+            handle,
+            LinearLayout.LayoutParams(
+                0,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                1.6f
+            )
+        )
+
+        resizeButton("✓ Done", 1.2f) {
+            prefs.edit()
+                .putInt("height_percent", currentHeightPercent)
+                .apply()
+            showPage(KeyboardPage.MAIN)
+        }
+        return bar
     }
 
     // --- Toolbar above the keys: every button does real work. ---
