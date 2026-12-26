@@ -1,4 +1,4 @@
-// Ol Onal Settings v4: Theme card, photo crop editor, Adjust photo.
+// Ol Onal Settings v5: Sound & vibration card.
 package com.example.ui
 
 import android.content.ClipData
@@ -279,6 +279,8 @@ fun SettingsScreen() {
 
                 // Keyboard Height Card
                 KeyboardHeightCard()
+
+                SoundVibrationCard()
 
                 // Privacy Assurance Footer Card
                 PrivacyFooterCard()
@@ -1412,6 +1414,106 @@ private fun ThemePreview(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SoundVibrationCard() {
+    val context = LocalContext.current
+    val prefs = remember {
+        context.getSharedPreferences("ol_onal_keyboard", Context.MODE_PRIVATE)
+    }
+    var soundEnabled by remember {
+        mutableStateOf(prefs.getBoolean("key_sound_enabled", true))
+    }
+    var soundVolume by remember {
+        mutableStateOf(prefs.getInt("key_sound_volume", 40).toFloat())
+    }
+    var vibrationEnabled by remember {
+        mutableStateOf(prefs.getBoolean("key_vibration_enabled", true))
+    }
+    var vibrationStrength by remember {
+        mutableStateOf(prefs.getInt("key_vibration_strength", 50).toFloat())
+    }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = SlateSurface),
+        border = BorderStroke(1.dp, KeycapBorder.copy(alpha = 0.7f))
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "Sound & vibration",
+                style = MaterialTheme.typography.titleMedium,
+                color = TextPrimary
+            )
+            SettingSwitchRow(
+                title = "Keypress sound",
+                subtitle = "Play a sound when a key is pressed",
+                checked = soundEnabled,
+                onCheckedChange = { checked ->
+                    soundEnabled = checked
+                    prefs.edit().putBoolean("key_sound_enabled", checked).apply()
+                }
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("Sound volume", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                Text("${soundVolume.toInt()}%", style = MaterialTheme.typography.labelLarge, color = TerracottaPrimary)
+            }
+            Slider(
+                value = soundVolume,
+                onValueChange = { value ->
+                    soundVolume = value
+                    prefs.edit().putInt("key_sound_volume", value.toInt()).apply()
+                },
+                valueRange = 0f..100f,
+                enabled = soundEnabled,
+                colors = SliderDefaults.colors(
+                    thumbColor = TerracottaPrimary,
+                    activeTrackColor = TerracottaPrimary,
+                    inactiveTrackColor = KeycapBorder
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+            HorizontalDivider(color = KeycapBorder.copy(alpha = 0.6f))
+            SettingSwitchRow(
+                title = "Vibration",
+                subtitle = "Vibrate when a key is pressed",
+                checked = vibrationEnabled,
+                onCheckedChange = { checked ->
+                    vibrationEnabled = checked
+                    prefs.edit().putBoolean("key_vibration_enabled", checked).apply()
+                }
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("Vibration strength", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                Text("${vibrationStrength.toInt()}%", style = MaterialTheme.typography.labelLarge, color = TerracottaPrimary)
+            }
+            Slider(
+                value = vibrationStrength,
+                onValueChange = { value ->
+                    vibrationStrength = value
+                    prefs.edit().putInt("key_vibration_strength", value.toInt()).apply()
+                },
+                valueRange = 10f..100f,
+                enabled = vibrationEnabled,
+                colors = SliderDefaults.colors(
+                    thumbColor = TerracottaPrimary,
+                    activeTrackColor = TerracottaPrimary,
+                    inactiveTrackColor = KeycapBorder
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }
