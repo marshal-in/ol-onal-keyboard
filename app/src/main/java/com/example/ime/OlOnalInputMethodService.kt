@@ -1,4 +1,4 @@
-// Ol Onal Keyboard service v3: in-keyboard themes, drag resize, marked 80% size.
+// Ol Onal Keyboard service v4: themes, drag resize, key text size fix.
 package com.example.ime
 
 import android.annotation.SuppressLint
@@ -1532,14 +1532,18 @@ class OlOnalInputMethodService : InputMethodService() {
     // Letter size follows the key height, like other keyboards: when
     // the keyboard is made shorter the letters shrink with the keys
     // instead of staying big and getting cut off inside the box.
+    // The Key text size setting is applied after that fitting, so
+    // 80 percent and 120 percent always look different. Before, the
+    // fitting cap was applied last and both settings were squeezed
+    // back to the same capped size on a short keyboard.
     private fun fittedKeyTextSize(
         requestedSp: Float,
-        maxRowRatio: Float = 0.56f
+        maxRowRatio: Float = 0.64f
     ): Float {
-        val wanted = requestedSp * keyTextScale
-        if (keyRowHeightPx <= 0) return wanted
+        if (keyRowHeightPx <= 0) return requestedSp * keyTextScale
         val rowHeightDp = keyRowHeightPx / resources.displayMetrics.density
-        return minOf(wanted, rowHeightDp * maxRowRatio)
+        val fittedBase = minOf(requestedSp, rowHeightDp * maxRowRatio)
+        return minOf(fittedBase * keyTextScale, rowHeightDp * 0.88f)
     }
 
     private fun createActionTextKey(
@@ -1577,7 +1581,7 @@ class OlOnalInputMethodService : InputMethodService() {
             text = emoji
             setTextSize(
                 TypedValue.COMPLEX_UNIT_SP,
-                fittedKeyTextSize(22f, maxRowRatio = 0.62f)
+                fittedKeyTextSize(22f, maxRowRatio = 0.70f)
             )
             includeFontPadding = false
             gravity = Gravity.CENTER
