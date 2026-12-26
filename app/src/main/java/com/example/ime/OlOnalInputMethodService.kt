@@ -1,4 +1,4 @@
-// Ol Onal Keyboard service v8: word suggestions, wave effects.
+// Ol Onal Keyboard service v8 fix: word suggestions, wave effects.
 package com.example.ime
 
 import android.annotation.SuppressLint
@@ -1073,7 +1073,7 @@ class OlOnalInputMethodService : InputMethodService() {
             )
         }
         if (currentEffectId == "colour_wave") {
-            effectForeground?.colors = intArrayOf(0f, 0.33f, 0.66f, 1f)
+            effectForeground?.colors = listOf(0f, 0.33f, 0.66f, 1f)
                 .map { stop ->
                     val colour = Color.HSVToColor(
                         floatArrayOf(
