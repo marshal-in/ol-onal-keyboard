@@ -1,26 +1,31 @@
-// Ol Onal Settings v3: Theme card shown, old reference card removed.
+// Ol Onal Settings v4: Theme card, photo crop editor, Adjust photo.
 package com.example.ui
 
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.media.MediaPlayer
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.border
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -30,6 +35,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -83,17 +89,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -116,6 +127,7 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import java.io.File
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 data class ImeStatus(
@@ -702,7 +714,6 @@ private fun KeyboardHeightCard() {
                     color = TerracottaPrimary
                 )
             }
-
             Slider(
                 value = heightPercent,
                 onValueChange = { value ->
@@ -719,32 +730,17 @@ private fun KeyboardHeightCard() {
                     .fillMaxWidth()
                     .testTag("keyboard_height_slider")
             )
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = "Small",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextMuted
-                )
-                Text(
-                    text = "Suitable 80%",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextMuted
-                )
-                Text(
-                    text = "Large",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextMuted
-                )
+                Text("Small", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+                Text("Suitable 80%", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+                Text("Large", style = MaterialTheme.typography.bodySmall, color = TextMuted)
             }
-
             Spacer(modifier = Modifier.height(6.dp))
             HorizontalDivider(color = KeycapBorder.copy(alpha = 0.6f))
             Spacer(modifier = Modifier.height(2.dp))
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -777,7 +773,6 @@ private fun KeyboardHeightCard() {
                     .fillMaxWidth()
                     .testTag("key_text_size_slider")
             )
-
             SettingSwitchRow(
                 title = "Bottom space",
                 subtitle = "Extra space below the keys",
@@ -821,16 +816,8 @@ private fun SettingSwitchRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = TextPrimary
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = TextMuted
-            )
+            Text(title, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = TextMuted)
         }
         Switch(
             checked = checked,
@@ -845,7 +832,6 @@ private fun SettingSwitchRow(
         )
     }
 }
-
 
 @Composable
 private fun ThemeCard() {
@@ -865,22 +851,25 @@ private fun ThemeCard() {
     var keyVisibility by remember {
         mutableStateOf(prefs.getInt("theme_key_visibility", 24).toFloat())
     }
+    var pendingPhotoBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var showPhotoEditor by remember { mutableStateOf(false) }
 
     val photoPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent()
     ) { uri ->
         if (uri != null) {
             runCatching {
-                val file = File(context.filesDir, "theme_photo.img")
+                // Keep the picked photo aside until the user confirms
+                // the crop with Next in the editor.
+                val pendingFile = File(context.filesDir, "theme_photo_pending.img")
                 context.contentResolver.openInputStream(uri)?.use { input ->
-                    file.outputStream().use { output -> input.copyTo(output) }
+                    pendingFile.outputStream().use { output -> input.copyTo(output) }
                 }
-                photoPath = file.absolutePath
-                themeId = "custom"
-                prefs.edit()
-                    .putString("theme_image_path", file.absolutePath)
-                    .putString("theme_id", "custom")
-                    .apply()
+                val bitmap = decodeSampledBitmap(pendingFile.absolutePath)
+                if (bitmap != null) {
+                    pendingPhotoBitmap = bitmap
+                    showPhotoEditor = true
+                }
             }
         }
     }
@@ -909,14 +898,12 @@ private fun ThemeCard() {
                 style = MaterialTheme.typography.titleMedium,
                 color = TextPrimary
             )
-
             ThemePreview(
                 themeId = themeId,
                 photoPath = photoPath,
                 photoVisibility = photoVisibility,
                 keyVisibility = keyVisibility
             )
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -959,20 +946,40 @@ private fun ThemeCard() {
                     }
                 }
             }
-
             OutlinedButton(
                 onClick = { photoPicker.launch("image/*") },
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = if (photoPath == null) {
-                        "＋ My photo"
-                    } else {
-                        "Change photo"
-                    }
+                    text = if (photoPath == null) "＋ My photo" else "Change photo"
                 )
             }
-
+            if (photoPath != null) {
+                OutlinedButton(
+                    onClick = {
+                        runCatching {
+                            File(context.filesDir, "theme_photo_pending.img").delete()
+                            val original = File(
+                                context.filesDir,
+                                "theme_photo_original.img"
+                            )
+                            val source = if (original.exists()) {
+                                original
+                            } else {
+                                File(photoPath!!)
+                            }
+                            val bitmap = decodeSampledBitmap(source.absolutePath)
+                            if (bitmap != null) {
+                                pendingPhotoBitmap = bitmap
+                                showPhotoEditor = true
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(text = "Adjust photo")
+                }
+            }
             if (themeId == "custom") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1005,7 +1012,6 @@ private fun ThemeCard() {
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
-
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -1037,12 +1043,19 @@ private fun ThemeCard() {
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
-
                 if (photoPath != null) {
                     TextButton(
                         onClick = {
                             photoPath = null
                             themeId = "dark"
+                            File(
+                                context.filesDir,
+                                "theme_photo_original.img"
+                            ).delete()
+                            File(
+                                context.filesDir,
+                                "theme_photo_pending.img"
+                            ).delete()
                             prefs.edit()
                                 .remove("theme_image_path")
                                 .putString("theme_id", "dark")
@@ -1051,6 +1064,245 @@ private fun ThemeCard() {
                     ) {
                         Text(text = "Remove photo")
                     }
+                }
+            }
+        }
+    }
+
+    val editorBitmap = pendingPhotoBitmap
+    if (showPhotoEditor && editorBitmap != null) {
+        PhotoCropDialog(
+            bitmap = editorBitmap,
+            onCancel = {
+                File(context.filesDir, "theme_photo_pending.img").delete()
+                showPhotoEditor = false
+                pendingPhotoBitmap = null
+            },
+            onDone = { cropped ->
+                runCatching {
+                    val file = File(context.filesDir, "theme_photo.img")
+                    file.outputStream().use { output ->
+                        cropped.compress(Bitmap.CompressFormat.JPEG, 90, output)
+                    }
+                    val pendingFile = File(
+                        context.filesDir,
+                        "theme_photo_pending.img"
+                    )
+                    if (pendingFile.exists()) {
+                        pendingFile.copyTo(
+                            File(context.filesDir, "theme_photo_original.img"),
+                            overwrite = true
+                        )
+                        pendingFile.delete()
+                    }
+                    photoPath = file.absolutePath
+                    themeId = "custom"
+                    prefs.edit()
+                        .putString("theme_image_path", file.absolutePath)
+                        .putString("theme_id", "custom")
+                        .apply()
+                }
+                showPhotoEditor = false
+                pendingPhotoBitmap = null
+            }
+        )
+    }
+}
+
+private fun decodeSampledBitmap(path: String): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sampleSize = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / sampleSize > 1600) {
+        sampleSize *= 2
+    }
+    val decoded = BitmapFactory.decodeFile(
+        path,
+        BitmapFactory.Options().apply { inSampleSize = sampleSize }
+    ) ?: return null
+    val orientation = runCatching {
+        ExifInterface(path).getAttributeInt(
+            ExifInterface.TAG_ORIENTATION,
+            ExifInterface.ORIENTATION_NORMAL
+        )
+    }.getOrNull() ?: ExifInterface.ORIENTATION_NORMAL
+    val matrix = Matrix()
+    when (orientation) {
+        ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+        ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+        ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+        ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+        else -> return decoded
+    }
+    return Bitmap.createBitmap(
+        decoded, 0, 0, decoded.width, decoded.height, matrix, true
+    )
+}
+
+// Full-screen photo editor: pinch to scale, drag to move, and the
+// white box is the part of the photo that becomes the wallpaper.
+@Composable
+private fun PhotoCropDialog(
+    bitmap: Bitmap,
+    onCancel: () -> Unit,
+    onDone: (Bitmap) -> Unit
+) {
+    var scale by remember(bitmap) { mutableStateOf(1f) }
+    var offsetX by remember(bitmap) { mutableStateOf(0f) }
+    var offsetY by remember(bitmap) { mutableStateOf(0f) }
+
+    Dialog(
+        onDismissRequest = onCancel,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .pointerInput(bitmap) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        val cropW = size.width * 0.92f
+                        val cropH = cropW / 1.2f
+                        val baseScale = maxOf(
+                            cropW / bitmap.width,
+                            cropH / bitmap.height
+                        )
+                        scale = (scale * zoom).coerceIn(1f, 4f)
+                        val displayW = bitmap.width * baseScale * scale
+                        val displayH = bitmap.height * baseScale * scale
+                        val maxOffsetX = maxOf(0f, (displayW - cropW) / 2f)
+                        val maxOffsetY = maxOf(0f, (displayH - cropH) / 2f)
+                        offsetX = (offsetX + pan.x)
+                            .coerceIn(-maxOffsetX, maxOffsetX)
+                        offsetY = (offsetY + pan.y)
+                            .coerceIn(-maxOffsetY, maxOffsetY)
+                    }
+                }
+        ) {
+            val density = LocalDensity.current
+            val containerW = with(density) { maxWidth.toPx() }
+            val containerH = with(density) { maxHeight.toPx() }
+            val cropW = containerW * 0.92f
+            val cropH = cropW / 1.2f
+            val cropLeft = (containerW - cropW) / 2f
+            val cropTop = (containerH - cropH) * 0.42f
+            val baseScale = maxOf(cropW / bitmap.width, cropH / bitmap.height)
+            val displayW = bitmap.width * baseScale * scale
+            val displayH = bitmap.height * baseScale * scale
+            val imageLeft = cropLeft + (cropW - displayW) / 2f + offsetX
+            val imageTop = cropTop + (cropH - displayH) / 2f + offsetY
+
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = null,
+                modifier = Modifier
+                    .offset {
+                        IntOffset(imageLeft.roundToInt(), imageTop.roundToInt())
+                    }
+                    .size(
+                        width = with(density) { displayW.toDp() },
+                        height = with(density) { displayH.toDp() }
+                    ),
+                contentScale = ContentScale.FillBounds
+            )
+
+            val dimColor = Color.Black.copy(alpha = 0.55f)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(with(density) { cropTop.toDp() })
+                    .background(dimColor)
+            )
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset(0, (cropTop + cropH).roundToInt()) }
+                    .fillMaxWidth()
+                    .height(
+                        with(density) { (containerH - cropTop - cropH).toDp() }
+                    )
+                    .background(dimColor)
+            )
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset(0, cropTop.roundToInt()) }
+                    .size(
+                        width = with(density) { cropLeft.toDp() },
+                        height = with(density) { cropH.toDp() }
+                    )
+                    .background(dimColor)
+            )
+            Box(
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            (cropLeft + cropW).roundToInt(),
+                            cropTop.roundToInt()
+                        )
+                    }
+                    .size(
+                        width = with(density) { cropLeft.toDp() },
+                        height = with(density) { cropH.toDp() }
+                    )
+                    .background(dimColor)
+            )
+            Box(
+                modifier = Modifier
+                    .offset {
+                        IntOffset(cropLeft.roundToInt(), cropTop.roundToInt())
+                    }
+                    .size(
+                        width = with(density) { cropW.toDp() },
+                        height = with(density) { cropH.toDp() }
+                    )
+                    .border(1.dp, Color.White)
+            )
+
+            Text(
+                text = "Pinch to Scale, Drag to Move",
+                color = Color.White,
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 72.dp)
+            )
+
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 48.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(onClick = onCancel) {
+                    Text(text = "Cancel", color = Color.White)
+                }
+                Button(
+                    onClick = {
+                        val totalScale = baseScale * scale
+                        val srcW = (cropW / totalScale).roundToInt()
+                            .coerceIn(1, bitmap.width)
+                        val srcH = (cropH / totalScale).roundToInt()
+                            .coerceIn(1, bitmap.height)
+                        val srcX = (
+                            ((displayW - cropW) / 2f - offsetX) / totalScale
+                            ).roundToInt()
+                            .coerceIn(0, bitmap.width - srcW)
+                        val srcY = (
+                            ((displayH - cropH) / 2f - offsetY) / totalScale
+                            ).roundToInt()
+                            .coerceIn(0, bitmap.height - srcH)
+                        onDone(
+                            Bitmap.createBitmap(bitmap, srcX, srcY, srcW, srcH)
+                        )
+                    },
+                    modifier = Modifier
+                        .width(180.dp)
+                        .height(56.dp),
+                    shape = RoundedCornerShape(28.dp)
+                ) {
+                    Text(text = "Next")
                 }
             }
         }
@@ -1064,7 +1316,7 @@ private fun ThemePreview(
     photoVisibility: Float,
     keyVisibility: Float
 ) {
-    val backgroundColor = when (themeId) {
+    val baseColor = when (themeId) {
         "light" -> Color(0xFFEEF1F6)
         "green" -> Color(0xFF0E241A)
         "blue" -> Color(0xFF0D1B2E)
@@ -1073,27 +1325,34 @@ private fun ThemePreview(
         else -> Color(0xFF12151B)
     }
     val keyColor = when (themeId) {
-        "light" -> Color.White
-        "custom" -> Color.White.copy(alpha = keyVisibility / 100f)
-        else -> Color.White.copy(alpha = 0.10f)
+        "light" -> Color(0xFFFFFFFF)
+        "green" -> Color(0xFF173325)
+        "blue" -> Color(0xFF16293F)
+        "purple" -> Color(0xFF2A1E45)
+        "maroon" -> Color(0xFF3D1B20)
+        else -> Color(0xFF1E242E)
     }
-    val previewTextColor = if (themeId == "light") {
-        Color(0xFF1B2230)
+    val textColor = if (themeId == "light") {
+        Color(0xFF1A1D23)
     } else {
-        Color.White
+        Color(0xFFF2F4F8)
     }
     val photoBitmap = remember(photoPath) {
-        photoPath?.let { path ->
-            runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
-        }
+        photoPath?.let { BitmapFactory.decodeFile(it) }
+    }
+    val keyAlpha = if (themeId == "custom") keyVisibility / 100f else 1f
+    val glyphAlpha = if (themeId == "custom") {
+        0.45f + 0.55f * keyVisibility / 100f
+    } else {
+        1f
     }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(132.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(backgroundColor)
+            .height(150.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(baseColor)
     ) {
         if (themeId == "custom" && photoBitmap != null) {
             Image(
@@ -1107,70 +1366,47 @@ private fun ThemePreview(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(previewTextColor)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(previewTextColor)
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(previewTextColor)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(previewTextColor)
-                        )
-                    }
-                }
-                Text(text = "📋", fontSize = 14.sp)
-                Text(text = "⧉", fontSize = 14.sp, color = previewTextColor)
-                Text(text = "✂", fontSize = 14.sp, color = previewTextColor)
-                Spacer(modifier = Modifier.weight(1f))
-                Text(text = "⌄", fontSize = 16.sp, color = previewTextColor)
+                Text(
+                    text = "▦   📋   ⧉   ✂",
+                    color = textColor.copy(alpha = glyphAlpha),
+                    fontSize = 15.sp
+                )
+                Text(
+                    text = "⌄",
+                    color = textColor.copy(alpha = glyphAlpha),
+                    fontSize = 16.sp
+                )
             }
-
-            listOf(OlOnalLayout.row1, OlOnalLayout.row2).forEach { row ->
+            val previewRows = listOf(
+                OlOnalLayout.row1.keys.take(6),
+                OlOnalLayout.row2.keys.take(6)
+            )
+            previewRows.forEach { rowKeys ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    row.keys.forEach { key ->
+                    rowKeys.forEach { key ->
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(32.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(keyColor),
+                                .height(40.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(keyColor.copy(alpha = keyAlpha)),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = key.output,
                                 fontFamily = OlOnalFontFamily,
-                                fontSize = 16.sp,
-                                color = previewTextColor
+                                fontSize = 19.sp,
+                                color = textColor.copy(alpha = glyphAlpha)
                             )
                         }
                     }
