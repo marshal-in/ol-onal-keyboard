@@ -1,4 +1,4 @@
-// Ol Onal Settings v5: Sound & vibration card.
+// Ol Onal Settings v8: word suggestions, wave Effects.
 package com.example.ui
 
 import android.content.ClipData
@@ -13,7 +13,13 @@ import android.media.MediaPlayer
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -92,6 +98,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -127,6 +134,7 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import java.io.File
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
@@ -689,6 +697,9 @@ private fun KeyboardHeightCard() {
     var showToolbar by remember {
         mutableStateOf(prefs.getBoolean("show_toolbar", true))
     }
+    var showSuggestions by remember {
+        mutableStateOf(prefs.getBoolean("show_suggestions", true))
+    }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -802,6 +813,15 @@ private fun KeyboardHeightCard() {
                     prefs.edit().putBoolean("show_toolbar", checked).apply()
                 }
             )
+            SettingSwitchRow(
+                title = "Word suggestions",
+                subtitle = "Your 20 Ol Onal words above the keys",
+                checked = showSuggestions,
+                onCheckedChange = { checked ->
+                    showSuggestions = checked
+                    prefs.edit().putBoolean("show_suggestions", checked).apply()
+                }
+            )
         }
     }
 }
@@ -852,6 +872,9 @@ private fun ThemeCard() {
     }
     var keyVisibility by remember {
         mutableStateOf(prefs.getInt("theme_key_visibility", 24).toFloat())
+    }
+    var effectId by remember {
+        mutableStateOf(prefs.getString("effect_id", "none") ?: "none")
     }
     var pendingPhotoBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var showPhotoEditor by remember { mutableStateOf(false) }
@@ -945,6 +968,49 @@ private fun ThemeCard() {
                                 TextMuted
                             }
                         )
+                    }
+                }
+            }
+
+            Text(
+                text = "Effects",
+                style = MaterialTheme.typography.titleSmall,
+                color = TextPrimary
+            )
+            val effects = listOf(
+                Triple("none", "Normal", Color(0xFF9AA3B5)),
+                Triple("gold_wave", "Gold wave", Color(0xFFFFC84D)),
+                Triple("colour_wave", "Colour wave", Color(0xFFFF5FA2)),
+                Triple("pink_wave", "Pink wave", Color(0xFFFF5FA2)),
+                Triple("blue_wave", "Blue wave", Color(0xFF38BDF8)),
+                Triple(
+                    "white_yellow_wave",
+                    "White-Yellow",
+                    Color(0xFFFFD54F)
+                )
+            )
+            effects.chunked(3).forEach { effectRow ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    effectRow.forEach { effect ->
+                        EffectPreviewTile(
+                            effectId = effect.first,
+                            label = effect.second,
+                            glowColor = effect.third,
+                            selected = effectId == effect.first,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                effectId = effect.first
+                                prefs.edit()
+                                    .putString("effect_id", effect.first)
+                                    .apply()
+                            }
+                        )
+                    }
+                    repeat(3 - effectRow.size) {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -1107,6 +1173,132 @@ private fun ThemeCard() {
                 showPhotoEditor = false
                 pendingPhotoBitmap = null
             }
+        )
+    }
+}
+
+
+@Composable
+private fun EffectPreviewTile(
+    effectId: String,
+    label: String,
+    glowColor: Color,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    // Same left-to-right wave as the keyboard itself, so the preview
+    // shows the moving colour before the user picks it.
+    val transition = rememberInfiniteTransition(label = "effectWave")
+    val progress by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "effectWaveProgress"
+    )
+    val waveX = -0.25f + progress * 1.5f
+    val lightTile = effectId == "pink_wave" || effectId == "colour_wave"
+    val tileBackground = if (lightTile) {
+        Color(0xFFEEF1F6)
+    } else {
+        Color(0xFF12151B)
+    }
+    val keyBackground = if (lightTile) {
+        Color.White
+    } else {
+        Color(0xFF242B38)
+    }
+    val keyText = if (lightTile) Color(0xFF1B2230) else Color.White
+    val baseBorder = if (lightTile) Color(0xFFD5DBE6) else Color(0xFF252B36)
+
+    Column(
+        modifier = modifier.clickable { onClick() },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(58.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(tileBackground)
+                .border(
+                    width = if (selected) 2.dp else 1.dp,
+                    color = if (selected) TerracottaPrimary else KeycapBorder,
+                    shape = RoundedCornerShape(12.dp)
+                )
+                .padding(7.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                listOf("q", "w", "e").forEachIndexed { index, letter ->
+                    val keyPhase = (index + 0.5f) / 3f
+                    val raw = (1f - abs(keyPhase - waveX) / 0.28f)
+                        .coerceIn(0f, 1f)
+                    val intensity = if (effectId == "none") {
+                        0f
+                    } else {
+                        raw * raw * (3f - 2f * raw)
+                    }
+                    val borderColor = when (effectId) {
+                        "colour_wave" -> lerp(
+                            baseBorder,
+                            Color.hsv(
+                                hue = (progress * 360f + keyPhase * 140f) % 360f,
+                                saturation = 0.75f,
+                                value = 1f
+                            ),
+                            intensity
+                        )
+                        "white_yellow_wave" -> if (intensity < 0.55f) {
+                            // White first as the wave reaches the key.
+                            lerp(
+                                baseBorder,
+                                Color.White,
+                                intensity / 0.55f
+                            )
+                        } else {
+                            // Then yellow at the crest of the wave.
+                            lerp(
+                                Color.White,
+                                Color(0xFFFFD54F),
+                                (intensity - 0.55f) / 0.45f
+                            )
+                        }
+                        else -> lerp(baseBorder, glowColor, intensity)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(keyBackground)
+                            .border(
+                                width = (1f + intensity).dp,
+                                color = borderColor,
+                                shape = RoundedCornerShape(7.dp)
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = letter,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = keyText
+                        )
+                    }
+                }
+            }
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (selected) TerracottaPrimary else TextMuted
         )
     }
 }
