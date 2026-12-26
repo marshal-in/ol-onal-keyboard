@@ -1,9 +1,10 @@
-// Ol Onal Keyboard service v4: themes, drag resize, key text size fix.
+// Ol Onal Keyboard service v5: keypress sound and vibration settings.
 package com.example.ime
 
 import android.annotation.SuppressLint
 import android.content.ClipboardManager
 import android.content.Intent
+import android.media.AudioManager
 import android.content.SharedPreferences
 import android.content.res.ColorStateList
 import android.content.res.Configuration
@@ -26,6 +27,9 @@ import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -771,7 +775,7 @@ class OlOnalInputMethodService : InputMethodService() {
             background = keyBackground(currentTheme.keyAction)
             contentDescription = getString(R.string.key_globe_desc)
             setOnClickListener { view ->
-                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                keyFeedback(view)
                 switchKeyboard()
             }
         }
@@ -799,7 +803,7 @@ class OlOnalInputMethodService : InputMethodService() {
             )
             contentDescription = getString(R.string.key_space_desc)
             setOnClickListener { view ->
-                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                keyFeedback(view, AudioManager.FX_KEYPRESS_SPACEBAR)
                 commitOutput(" ")
             }
         }
@@ -831,7 +835,7 @@ class OlOnalInputMethodService : InputMethodService() {
             background = keyBackground(currentTheme.enter, pressedColor = currentTheme.enter)
             contentDescription = getString(R.string.key_enter_desc)
             setOnClickListener { view ->
-                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                keyFeedback(view, AudioManager.FX_KEYPRESS_RETURN)
                 handleEnterKey()
             }
         }
@@ -1030,9 +1034,7 @@ class OlOnalInputMethodService : InputMethodService() {
                     background = keyBackground(currentTheme.keyChar)
                     contentDescription = tool.second
                     setOnClickListener { view ->
-                        view.performHapticFeedback(
-                            HapticFeedbackConstants.KEYBOARD_TAP
-                        )
+                        keyFeedback(view)
                         tool.third()
                     }
                 }
@@ -1116,9 +1118,7 @@ class OlOnalInputMethodService : InputMethodService() {
                     background = keyBackground(currentTheme.keyChar)
                     contentDescription = theme.second
                     setOnClickListener { view ->
-                        view.performHapticFeedback(
-                            HapticFeedbackConstants.KEYBOARD_TAP
-                        )
+                        keyFeedback(view)
                         when {
                             theme.first == "back" ->
                                 showPage(KeyboardPage.TOOLS)
@@ -1206,9 +1206,7 @@ class OlOnalInputMethodService : InputMethodService() {
                 isFocusable = true
                 background = keyBackground(currentTheme.keyAction)
                 setOnClickListener { view ->
-                    view.performHapticFeedback(
-                        HapticFeedbackConstants.KEYBOARD_TAP
-                    )
+                    keyFeedback(view)
                     action()
                 }
             }
@@ -1445,7 +1443,7 @@ class OlOnalInputMethodService : InputMethodService() {
             contentDescription = "Ol Onal settings and themes"
             background = toolbarButtonBackground()
             setOnClickListener { view ->
-                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                keyFeedback(view)
                 action()
             }
         }
@@ -1472,7 +1470,7 @@ class OlOnalInputMethodService : InputMethodService() {
             contentDescription = description
             background = toolbarButtonBackground()
             setOnClickListener { view ->
-                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                keyFeedback(view)
                 action()
             }
         }
@@ -1570,7 +1568,7 @@ class OlOnalInputMethodService : InputMethodService() {
             background = keyBackground(currentTheme.keyAction)
             contentDescription = description
             setOnClickListener { view ->
-                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                keyFeedback(view)
                 onClick()
             }
         }
@@ -1592,7 +1590,7 @@ class OlOnalInputMethodService : InputMethodService() {
             background = keyBackground(currentTheme.keyChar)
             contentDescription = emoji
             setOnClickListener { view ->
-                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                keyFeedback(view)
                 commitOutput(emoji)
             }
             attachKeyPreview(this, emoji, null)
@@ -1620,7 +1618,7 @@ class OlOnalInputMethodService : InputMethodService() {
             background = keyBackground(currentTheme.keyChar)
             contentDescription = getString(R.string.key_output_desc, key.label)
             setOnClickListener { view ->
-                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                keyFeedback(view)
                 commitOutput(key.output)
             }
             attachKeyPreview(this, text.toString(), typeface)
@@ -1731,7 +1729,7 @@ class OlOnalInputMethodService : InputMethodService() {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     view.isPressed = true
-                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    keyFeedback(view, AudioManager.FX_KEYPRESS_DELETE)
                     deleteOneCodePoint()
                     startBackspaceRepeat()
                     true
@@ -1769,6 +1767,56 @@ class OlOnalInputMethodService : InputMethodService() {
     private fun stopBackspaceRepeat() {
         isBackspaceRepeating = false
         repeatHandler.removeCallbacks(backspaceRepeatRunnable)
+    }
+
+
+    // One place for every key press: optional click sound and
+    // vibration, both controlled from the Sound & vibration card.
+    private fun keyFeedback(
+        view: View,
+        soundEffect: Int = AudioManager.FX_KEYPRESS_STANDARD
+    ) {
+        val prefs = getSharedPreferences("ol_onal_keyboard", MODE_PRIVATE)
+        if (prefs.getBoolean("key_sound_enabled", true)) {
+            val volume = prefs.getInt("key_sound_volume", 40)
+                .coerceIn(0, 100) / 100f
+            if (volume > 0f) {
+                runCatching {
+                    val audioManager =
+                        getSystemService(AUDIO_SERVICE) as? AudioManager
+                    audioManager?.playSoundEffect(soundEffect, volume)
+                }
+            }
+        }
+        if (!prefs.getBoolean("key_vibration_enabled", true)) return
+        val strength = prefs.getInt("key_vibration_strength", 50)
+            .coerceIn(10, 100)
+        val vibrated = runCatching {
+            @Suppress("DEPRECATION")
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                getSystemService(VibratorManager::class.java)?.defaultVibrator
+            } else {
+                getSystemService(VIBRATOR_SERVICE) as? Vibrator
+            }
+            if (vibrator == null || !vibrator.hasVibrator()) {
+                false
+            } else {
+                val durationMs = 8L + strength * 27L / 100L
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    val amplitude = (strength * 255 / 100).coerceIn(1, 255)
+                    vibrator.vibrate(
+                        VibrationEffect.createOneShot(durationMs, amplitude)
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    vibrator.vibrate(durationMs)
+                }
+                true
+            }
+        }.getOrDefault(false)
+        if (!vibrated) {
+            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        }
     }
 
     private fun commitOutput(text: String) {
