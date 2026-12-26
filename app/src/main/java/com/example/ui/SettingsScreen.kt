@@ -1,16 +1,21 @@
+// Ol Onal Settings v3: Theme card shown, old reference card removed.
 package com.example.ui
 
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.media.MediaPlayer
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -60,6 +65,8 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -77,6 +84,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -107,6 +115,7 @@ import com.example.ui.theme.TerracottaPrimary
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import java.io.File
 import kotlinx.coroutines.launch
 
 data class ImeStatus(
@@ -143,7 +152,6 @@ fun SettingsScreen() {
 
     var imeStatus by remember { mutableStateOf(queryImeStatus(context)) }
     var testText by rememberSaveable { mutableStateOf("") }
-    var showReference by rememberSaveable { mutableStateOf(false) }
 
     val codePoints by remember(testText) {
         derivedStateOf { emptyList<Pair<String, String>>() }
@@ -237,6 +245,10 @@ fun SettingsScreen() {
                     }
                 )
 
+                // Theme Card: kept above Test Typing so the keyboard
+                // Theme button lands where themes are visible.
+                ThemeCard()
+
                 // Test Typing Card
                 TestTypingCard(
                     text = testText,
@@ -255,12 +267,6 @@ fun SettingsScreen() {
 
                 // Keyboard Height Card
                 KeyboardHeightCard()
-
-                // Expandable Key Mapping Reference Card
-                KeyMappingReferenceCard(
-                    expanded = showReference,
-                    onToggle = { showReference = !showReference }
-                )
 
                 // Privacy Assurance Footer Card
                 PrivacyFooterCard()
@@ -653,7 +659,21 @@ private fun KeyboardHeightCard() {
         context.getSharedPreferences("ol_onal_keyboard", Context.MODE_PRIVATE)
     }
     var heightPercent by remember {
-        mutableStateOf(prefs.getInt("height_percent", 100).toFloat())
+        mutableStateOf(
+            prefs.getInt("height_percent", 80).coerceIn(70, 120).toFloat()
+        )
+    }
+    var keyTextPercent by remember {
+        mutableStateOf(prefs.getInt("key_text_percent", 100).toFloat())
+    }
+    var bottomSpace by remember {
+        mutableStateOf(prefs.getBoolean("bottom_space", false))
+    }
+    var showKeyBorders by remember {
+        mutableStateOf(prefs.getBoolean("show_key_borders", true))
+    }
+    var showToolbar by remember {
+        mutableStateOf(prefs.getBoolean("show_toolbar", true))
     }
 
     Card(
@@ -689,8 +709,7 @@ private fun KeyboardHeightCard() {
                     heightPercent = value
                     prefs.edit().putInt("height_percent", value.toInt()).apply()
                 },
-                valueRange = 80f..120f,
-                steps = 7,
+                valueRange = 70f..120f,
                 colors = SliderDefaults.colors(
                     thumbColor = TerracottaPrimary,
                     activeTrackColor = TerracottaPrimary,
@@ -711,7 +730,7 @@ private fun KeyboardHeightCard() {
                     color = TextMuted
                 )
                 Text(
-                    text = "Normal",
+                    text = "Suitable 80%",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextMuted
                 )
@@ -721,19 +740,158 @@ private fun KeyboardHeightCard() {
                     color = TextMuted
                 )
             }
+
+            Spacer(modifier = Modifier.height(6.dp))
+            HorizontalDivider(color = KeycapBorder.copy(alpha = 0.6f))
+            Spacer(modifier = Modifier.height(2.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Key text size",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextPrimary
+                )
+                Text(
+                    text = "${keyTextPercent.toInt()}%",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = TerracottaPrimary
+                )
+            }
+            Slider(
+                value = keyTextPercent,
+                onValueChange = { value ->
+                    keyTextPercent = value
+                    prefs.edit().putInt("key_text_percent", value.toInt()).apply()
+                },
+                valueRange = 80f..120f,
+                steps = 7,
+                colors = SliderDefaults.colors(
+                    thumbColor = TerracottaPrimary,
+                    activeTrackColor = TerracottaPrimary,
+                    inactiveTrackColor = KeycapBorder
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("key_text_size_slider")
+            )
+
+            SettingSwitchRow(
+                title = "Bottom space",
+                subtitle = "Extra space below the keys",
+                checked = bottomSpace,
+                onCheckedChange = { checked ->
+                    bottomSpace = checked
+                    prefs.edit().putBoolean("bottom_space", checked).apply()
+                }
+            )
+            SettingSwitchRow(
+                title = "Show key borders",
+                subtitle = "Show borders for keys",
+                checked = showKeyBorders,
+                onCheckedChange = { checked ->
+                    showKeyBorders = checked
+                    prefs.edit().putBoolean("show_key_borders", checked).apply()
+                }
+            )
+            SettingSwitchRow(
+                title = "Show toolbar",
+                subtitle = "Paste, copy, cursor and more above the keys",
+                checked = showToolbar,
+                onCheckedChange = { checked ->
+                    showToolbar = checked
+                    prefs.edit().putBoolean("show_toolbar", checked).apply()
+                }
+            )
         }
     }
 }
 
 @Composable
-private fun KeyMappingReferenceCard(
-    expanded: Boolean,
-    onToggle: () -> Unit
+private fun SettingSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
 ) {
-    val rotation by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = spring(),
-        label = "chevron_rotation"
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = TextPrimary
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = TextMuted
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = TerracottaPrimary,
+                uncheckedThumbColor = TextMuted,
+                uncheckedTrackColor = KeycapFill,
+                uncheckedBorderColor = KeycapBorder
+            )
+        )
+    }
+}
+
+
+@Composable
+private fun ThemeCard() {
+    val context = LocalContext.current
+    val prefs = remember {
+        context.getSharedPreferences("ol_onal_keyboard", Context.MODE_PRIVATE)
+    }
+    var themeId by remember {
+        mutableStateOf(prefs.getString("theme_id", "dark") ?: "dark")
+    }
+    var photoPath by remember {
+        mutableStateOf(prefs.getString("theme_image_path", null))
+    }
+    var photoVisibility by remember {
+        mutableStateOf(prefs.getInt("theme_brightness", 46).toFloat())
+    }
+    var keyVisibility by remember {
+        mutableStateOf(prefs.getInt("theme_key_visibility", 24).toFloat())
+    }
+
+    val photoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val file = File(context.filesDir, "theme_photo.img")
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    file.outputStream().use { output -> input.copyTo(output) }
+                }
+                photoPath = file.absolutePath
+                themeId = "custom"
+                prefs.edit()
+                    .putString("theme_image_path", file.absolutePath)
+                    .putString("theme_id", "custom")
+                    .apply()
+            }
+        }
+    }
+
+    val colorThemes = listOf(
+        Triple("dark", "Dark", Color(0xFF12151B)),
+        Triple("light", "Light", Color(0xFFEEF1F6)),
+        Triple("green", "Green", Color(0xFF0E241A)),
+        Triple("blue", "Blue", Color(0xFF0D1B2E)),
+        Triple("purple", "Purple", Color(0xFF1D1430)),
+        Triple("maroon", "Maroon", Color(0xFF2A1215))
     )
 
     Card(
@@ -742,51 +900,156 @@ private fun KeyMappingReferenceCard(
         colors = CardDefaults.cardColors(containerColor = SlateSurface),
         border = BorderStroke(1.dp, KeycapBorder.copy(alpha = 0.7f))
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Theme",
+                style = MaterialTheme.typography.titleMedium,
+                color = TextPrimary
+            )
+
+            ThemePreview(
+                themeId = themeId,
+                photoPath = photoPath,
+                photoVisibility = photoVisibility,
+                keyVisibility = keyVisibility
+            )
+
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onToggle)
-                    .padding(horizontal = 18.dp, vertical = 16.dp)
-                    .testTag("toggle_reference_button"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.layout_reference_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = TextPrimary
-                    )
-                    Text(
-                        text = stringResource(R.string.layout_reference_subtitle),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
-                    )
+                colorThemes.forEach { theme ->
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable {
+                                themeId = theme.first
+                                prefs.edit().putString("theme_id", theme.first).apply()
+                            },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(theme.third)
+                                .border(
+                                    width = if (themeId == theme.first) 2.dp else 1.dp,
+                                    color = if (themeId == theme.first) {
+                                        TerracottaPrimary
+                                    } else {
+                                        KeycapBorder
+                                    },
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                        )
+                        Text(
+                            text = theme.second,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (themeId == theme.first) {
+                                TerracottaPrimary
+                            } else {
+                                TextMuted
+                            }
+                        )
+                    }
                 }
-                Icon(
-                    imageVector = Icons.Rounded.ExpandMore,
-                    contentDescription = null,
-                    tint = TextSecondary,
-                    modifier = Modifier
-                        .size(24.dp)
-                        .rotate(rotation)
+            }
+
+            OutlinedButton(
+                onClick = { photoPicker.launch("image/*") },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = if (photoPath == null) {
+                        "＋ My photo"
+                    } else {
+                        "Change photo"
+                    }
                 )
             }
 
-            AnimatedVisibility(visible = expanded) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 18.dp, end = 18.dp, bottom = 18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+            if (themeId == "custom") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    HorizontalDivider(color = KeycapBorder.copy(alpha = 0.5f))
-                    OlOnalLayout.allCharacterRows.forEach { row ->
-                        ReferenceRowSection(row)
+                    Text(
+                        text = "Photo visibility",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "${photoVisibility.toInt()}%",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TerracottaPrimary
+                    )
+                }
+                Slider(
+                    value = photoVisibility,
+                    onValueChange = { value ->
+                        photoVisibility = value
+                        prefs.edit()
+                            .putInt("theme_brightness", value.toInt())
+                            .apply()
+                    },
+                    valueRange = 0f..100f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = TerracottaPrimary,
+                        activeTrackColor = TerracottaPrimary,
+                        inactiveTrackColor = KeycapBorder
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Key visibility",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "${keyVisibility.toInt()}%",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TerracottaPrimary
+                    )
+                }
+                Slider(
+                    value = keyVisibility,
+                    onValueChange = { value ->
+                        keyVisibility = value
+                        prefs.edit()
+                            .putInt("theme_key_visibility", value.toInt())
+                            .apply()
+                    },
+                    valueRange = 0f..100f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = TerracottaPrimary,
+                        activeTrackColor = TerracottaPrimary,
+                        inactiveTrackColor = KeycapBorder
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (photoPath != null) {
+                    TextButton(
+                        onClick = {
+                            photoPath = null
+                            themeId = "dark"
+                            prefs.edit()
+                                .remove("theme_image_path")
+                                .putString("theme_id", "dark")
+                                .apply()
+                        }
+                    ) {
+                        Text(text = "Remove photo")
                     }
                 }
             }
@@ -794,47 +1057,122 @@ private fun KeyMappingReferenceCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ReferenceRowSection(row: OlOnalRow) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            text = stringResource(row.titleRes),
-            style = MaterialTheme.typography.titleSmall,
-            color = TextSecondary
-        )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+private fun ThemePreview(
+    themeId: String,
+    photoPath: String?,
+    photoVisibility: Float,
+    keyVisibility: Float
+) {
+    val backgroundColor = when (themeId) {
+        "light" -> Color(0xFFEEF1F6)
+        "green" -> Color(0xFF0E241A)
+        "blue" -> Color(0xFF0D1B2E)
+        "purple" -> Color(0xFF1D1430)
+        "maroon" -> Color(0xFF2A1215)
+        else -> Color(0xFF12151B)
+    }
+    val keyColor = when (themeId) {
+        "light" -> Color.White
+        "custom" -> Color.White.copy(alpha = keyVisibility / 100f)
+        else -> Color.White.copy(alpha = 0.10f)
+    }
+    val previewTextColor = if (themeId == "light") {
+        Color(0xFF1B2230)
+    } else {
+        Color.White
+    }
+    val photoBitmap = remember(photoPath) {
+        photoPath?.let { path ->
+            runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(132.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(backgroundColor)
+    ) {
+        if (themeId == "custom" && photoBitmap != null) {
+            Image(
+                bitmap = photoBitmap.asImageBitmap(),
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                alpha = photoVisibility / 100f
+            )
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            row.keys.forEach { key ->
-                Surface(
-                    color = KeycapFill,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(0.5.dp, KeycapBorder)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(previewTextColor)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(previewTextColor)
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(previewTextColor)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(previewTextColor)
+                        )
+                    }
+                }
+                Text(text = "📋", fontSize = 14.sp)
+                Text(text = "⧉", fontSize = 14.sp, color = previewTextColor)
+                Text(text = "✂", fontSize = 14.sp, color = previewTextColor)
+                Spacer(modifier = Modifier.weight(1f))
+                Text(text = "⌄", fontSize = 16.sp, color = previewTextColor)
+            }
+
+            listOf(OlOnalLayout.row1, OlOnalLayout.row2).forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = key.output,
-                            fontFamily = OlOnalFontFamily,
-                            fontSize = 20.sp,
-                            color = TextPrimary
-                        )
-                        Text(
-                            text = key.label,
-                            fontFamily = NotoSansBengaliFamily,
-                            fontSize = 13.sp,
-                            color = TextSecondary
-                        )
-                        Text(
-                            text = key.hexCode,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 9.sp,
-                            color = TerracottaPrimary
-                        )
+                    row.keys.forEach { key ->
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(32.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(keyColor),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = key.output,
+                                fontFamily = OlOnalFontFamily,
+                                fontSize = 16.sp,
+                                color = previewTextColor
+                            )
+                        }
                     }
                 }
             }
