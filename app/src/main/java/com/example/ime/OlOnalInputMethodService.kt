@@ -1,4 +1,4 @@
-// Ol Onal Keyboard service v5: keypress sound and vibration settings.
+// Ol Onal Keyboard service v8: word suggestions, wave effects.
 package com.example.ime
 
 import android.annotation.SuppressLint
@@ -40,6 +40,8 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupWindow
@@ -49,6 +51,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.example.R
 import java.io.File
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 class OlOnalInputMethodService : InputMethodService() {
@@ -164,11 +167,63 @@ class OlOnalInputMethodService : InputMethodService() {
     }
 
     private var currentTheme: KeyboardTheme = themeForId("dark")
+    private var currentEffectId: String = "none"
+
+    // Animated wave effect: every key background registers here with
+    // its left-to-right position, and one timer moves a bright band
+    // across them so the glow travels like a wave.
+    private inner class EffectKeyDrawable(
+        val normalDrawable: GradientDrawable
+    ) : StateListDrawable() {
+        var phase: Float = 0f
+    }
+
+    private val effectKeys = mutableListOf<EffectKeyDrawable>()
+    private var effectRoot: View? = null
+    private var effectForeground: GradientDrawable? = null
+    private var effectStartedAtMs: Long = 0L
+    private val effectHandler = Handler(Looper.getMainLooper())
+    private val effectRunnable = object : Runnable {
+        override fun run() {
+            if (currentEffectId == "none" || effectRoot == null) return
+            updateEffectFrame()
+            effectHandler.postDelayed(this, 50L)
+        }
+    }
     private var cachedThemeBitmap: Bitmap? = null
     private var cachedThemeBitmapPath: String? = null
     private var cachedThemeBitmapModified: Long = 0L
 
     private var currentPage: KeyboardPage = KeyboardPage.MAIN
+
+    // Word suggestions: only the 20 words and phrases the user
+    // gave, in the same order and the same spelling. No word is
+    // invented or changed here.
+    private val suggestionWords = listOf(
+        "𞗥𞗔𞗪𞗖𞗧",
+        "𞗩𞗮𞗒𞗭𞗜𞗘𞗔𞗒𞗖",
+        "𞗑𞗖𞗧𞗖𞗒𞗘𞗢𞗧𞗢",
+        "𞗘𞗪𞗢𞗑𞗜𞗥𞗰",
+        "𞗘𞗜𞗗𞗠𞗜𞗧𞗜",
+        "𞗡𞗢𞗑𞗢",
+        "𞗖𞗞𞗔",
+        "𞗑𞗖𞗦",
+        "𞗨𞗮𞗭𞗖",
+        "𞗪𞗖𞗭𞗖",
+        "𞗑𞗜𞗩𞗜",
+        "𞗩𞗢𞗭𞗢𞗑 𞗡𞗜𞗠𞗖",
+        "𞗩𞗢𞗭𞗢𞗑 𞗩𞗨𞗝𞗖𞗙",
+        "𞗩𞗢𞗭𞗢𞗑 𞗝𞗜𞗣𞗜𞗡",
+        "𞗩𞗢𞗭𞗢𞗑 𞗩𞗜𞗮𞗭𞗖𞗓",
+        "𞗩𞗖𞗪𞗧𞗖𞗔",
+        "𞗩𞗢𞗭𞗢𞗑 𞗠𞗖𞗧𞗔𞗑",
+        "𞗘𞗨𞗮𞗥𞗖𞗦 𞗘𞗨𞗮𞗥𞗖𞗦 𞗩𞗖𞗪𞗧𞗖𞗔",
+        "𞗘𞗨𞗮𞗥𞗖𞗦 𞗫𞗨𞗪𞗧𞗖",
+        "𞗩𞗢𞗩𞗢𞗡 𞗠𞗢𞗧𞗖𞗒"
+    )
+    private var currentTypedWord: String = ""
+    private var suggestionContainer: LinearLayout? = null
+    private var suggestionScrollView: HorizontalScrollView? = null
 
     private val repeatHandler = Handler(Looper.getMainLooper())
     private var isBackspaceRepeating = false
@@ -203,9 +258,10 @@ class OlOnalInputMethodService : InputMethodService() {
             if (
                 (key == "height_percent" || key == "key_text_percent" ||
                     key == "bottom_space" || key == "show_key_borders" ||
-                    key == "show_toolbar" || key == "theme_id" ||
+                    key == "show_toolbar" || key == "show_suggestions" ||
+                    key == "theme_id" ||
                     key == "theme_brightness" || key == "theme_image_path" ||
-                    key == "theme_key_visibility") &&
+                    key == "theme_key_visibility" || key == "effect_id") &&
                 isInputViewShown
             ) {
                 setInputView(onCreateInputView())
@@ -237,7 +293,13 @@ class OlOnalInputMethodService : InputMethodService() {
     }
 
     override fun onCreateInputView(): View {
+        stopEffectAnimation()
+        effectKeys.clear()
+        effectRoot = null
+        effectForeground = null
         enterKeyView = null
+        suggestionContainer = null
+        suggestionScrollView = null
         val sizePrefs = getSharedPreferences("ol_onal_keyboard", MODE_PRIVATE)
         // 80 percent is the size and position the user marked as
         // suitable, so it is the normal size and the Reset size.
@@ -251,11 +313,13 @@ class OlOnalInputMethodService : InputMethodService() {
         val bottomSpace = sizePrefs.getBoolean("bottom_space", false)
         showKeyBorders = sizePrefs.getBoolean("show_key_borders", true)
         val showToolbar = sizePrefs.getBoolean("show_toolbar", true)
+        val showSuggestions = sizePrefs.getBoolean("show_suggestions", true)
         val themeId = sizePrefs.getString("theme_id", "dark") ?: "dark"
         val themeKeyVisibility = sizePrefs
             .getInt("theme_key_visibility", 24)
             .coerceIn(0, 100)
         currentTheme = themeForId(themeId, themeKeyVisibility)
+        currentEffectId = sizePrefs.getString("effect_id", "none") ?: "none"
         // Photo visibility: 0 hides the photo, 100 shows it fully.
         val themeBrightness = sizePrefs.getInt("theme_brightness", 46)
             .coerceIn(0, 100)
@@ -281,8 +345,13 @@ class OlOnalInputMethodService : InputMethodService() {
             showToolbar -> dp(38)
             else -> 0
         }
+        val suggestionHeightPx = if (showSuggestions) {
+            dp(if (isLandscape) 34 else 38)
+        } else {
+            0
+        }
         val fixedHeightPx = rowGap * 6 + dp(if (bottomSpace) 47 else 19) +
-            toolbarHeightPx
+            toolbarHeightPx + suggestionHeightPx
         val availableRowsPx = maxKeyboardHeightPx - fixedHeightPx
         val desiredRowsPx = letterRowHeight * 6 + bottomRowHeight
         if (desiredRowsPx > availableRowsPx && availableRowsPx > 0) {
@@ -317,6 +386,9 @@ class OlOnalInputMethodService : InputMethodService() {
         } else if (showToolbar) {
             root.addView(buildToolbar(toolbarHeightPx))
         }
+        if (showSuggestions) {
+            root.addView(buildSuggestionStrip(suggestionHeightPx))
+        }
 
         val topBorder = View(this).apply {
             setBackgroundColor(currentTheme.divider)
@@ -344,6 +416,24 @@ class OlOnalInputMethodService : InputMethodService() {
                 keyGapPx = keyGap
             )
         )
+
+        effectRoot = root
+        if (currentEffectId == "colour_wave") {
+            // A soft colour wash over the whole keyboard, moving
+            // left to right. Low alpha, so a photo theme still shows.
+            val wash = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT)
+            )
+            effectForeground = wash
+            root.foreground = wash
+        }
+        if (currentEffectId != "none") {
+            root.post {
+                assignEffectPhases(root, root)
+                startEffectAnimation()
+            }
+        }
 
         val baseBottomPad = dp(if (bottomSpace) 36 else 8)
         val sidePad = dp(4)
@@ -552,10 +642,13 @@ class OlOnalInputMethodService : InputMethodService() {
         stopBackspaceRepeat()
         currentImeOptions = info?.imeOptions ?: EditorInfo.IME_NULL
         currentInputType = info?.inputType ?: 0
+        currentTypedWord = ""
+        refreshSuggestions()
         updateEnterKeyDescription()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        stopEffectAnimation()
         hideKeyPreview()
         stopBackspaceRepeat()
         currentPage = KeyboardPage.MAIN
@@ -563,6 +656,7 @@ class OlOnalInputMethodService : InputMethodService() {
     }
 
     override fun onWindowHidden() {
+        stopEffectAnimation()
         hideKeyPreview()
         stopBackspaceRepeat()
         currentPage = KeyboardPage.MAIN
@@ -570,6 +664,7 @@ class OlOnalInputMethodService : InputMethodService() {
     }
 
     override fun onDestroy() {
+        stopEffectAnimation()
         hideKeyPreview()
         stopBackspaceRepeat()
         getSharedPreferences("ol_onal_keyboard", MODE_PRIVATE)
@@ -870,7 +965,7 @@ class OlOnalInputMethodService : InputMethodService() {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(10).toFloat()
             setColor(normalFill)
-            if (showKeyBorders) {
+            if (showKeyBorders || currentEffectId != "none") {
                 setStroke(dp(1), currentTheme.divider)
             }
         }
@@ -879,9 +974,122 @@ class OlOnalInputMethodService : InputMethodService() {
             cornerRadius = dp(10).toFloat()
             setColor(pressedColor ?: currentTheme.keyPressed)
         }
-        return StateListDrawable().apply {
+        return EffectKeyDrawable(normal).apply {
             addState(intArrayOf(android.R.attr.state_pressed), pressed)
             addState(intArrayOf(), normal)
+            effectKeys.add(this)
+        }
+    }
+
+
+    private fun startEffectAnimation() {
+        effectHandler.removeCallbacks(effectRunnable)
+        effectStartedAtMs = System.currentTimeMillis()
+        effectHandler.post(effectRunnable)
+    }
+
+    private fun stopEffectAnimation() {
+        effectHandler.removeCallbacks(effectRunnable)
+    }
+
+    private fun assignEffectPhases(view: View, root: View) {
+        val background = view.background
+        if (background is EffectKeyDrawable && root.width > 0) {
+            val rootLocation = IntArray(2)
+            val viewLocation = IntArray(2)
+            root.getLocationOnScreen(rootLocation)
+            view.getLocationOnScreen(viewLocation)
+            val centreX = viewLocation[0] + view.width / 2f
+            background.phase =
+                ((centreX - rootLocation[0]) / root.width).coerceIn(0f, 1f)
+        }
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) {
+                assignEffectPhases(view.getChildAt(index), root)
+            }
+        }
+    }
+
+    private fun blendColours(base: Int, glow: Int, amount: Float): Int {
+        val safe = amount.coerceIn(0f, 1f)
+        fun channel(baseChannel: Int, glowChannel: Int): Int =
+            (baseChannel + (glowChannel - baseChannel) * safe).roundToInt()
+        return Color.argb(
+            channel(Color.alpha(base), Color.alpha(glow)),
+            channel(Color.red(base), Color.red(glow)),
+            channel(Color.green(base), Color.green(glow)),
+            channel(Color.blue(base), Color.blue(glow))
+        )
+    }
+
+    private fun updateEffectFrame() {
+        val cycleMs = 3600L
+        val progress =
+            ((System.currentTimeMillis() - effectStartedAtMs) % cycleMs) /
+                cycleMs.toFloat()
+        // The bright band starts off the left edge and leaves at the
+        // right edge, so the wave always travels left to right.
+        val waveX = -0.25f + progress * 1.5f
+        for (key in effectKeys) {
+            val distance = abs(key.phase - waveX)
+            val raw = (1f - distance / 0.28f).coerceIn(0f, 1f)
+            val intensity = raw * raw * (3f - 2f * raw)
+            val glow = when (currentEffectId) {
+                "gold_wave" -> Color.parseColor("#FFC84D")
+                "pink_wave" -> Color.parseColor("#FF5FA2")
+                "blue_wave" -> Color.parseColor("#38BDF8")
+                "white_yellow_wave" -> Color.parseColor("#FFD54F")
+                "colour_wave" -> Color.HSVToColor(
+                    floatArrayOf(
+                        (progress * 360f + key.phase * 140f) % 360f,
+                        0.75f,
+                        1f
+                    )
+                )
+                else -> currentTheme.divider
+            }
+            val strokeColour = if (currentEffectId == "white_yellow_wave") {
+                // White first as the wave reaches the key, then yellow
+                // at the crest of the wave.
+                if (intensity < 0.55f) {
+                    blendColours(
+                        currentTheme.divider,
+                        Color.WHITE,
+                        intensity / 0.55f
+                    )
+                } else {
+                    blendColours(
+                        Color.WHITE,
+                        Color.parseColor("#FFD54F"),
+                        (intensity - 0.55f) / 0.45f
+                    )
+                }
+            } else {
+                blendColours(currentTheme.divider, glow, intensity)
+            }
+            key.normalDrawable.setStroke(
+                dp(1) + (dp(1) * intensity).roundToInt(),
+                strokeColour
+            )
+        }
+        if (currentEffectId == "colour_wave") {
+            effectForeground?.colors = intArrayOf(0f, 0.33f, 0.66f, 1f)
+                .map { stop ->
+                    val colour = Color.HSVToColor(
+                        floatArrayOf(
+                            (progress * 360f - stop * 140f + 360f) % 360f,
+                            0.65f,
+                            1f
+                        )
+                    )
+                    Color.argb(
+                        34,
+                        Color.red(colour),
+                        Color.green(colour),
+                        Color.blue(colour)
+                    )
+                }
+                .toIntArray()
         }
     }
 
@@ -1083,7 +1291,7 @@ class OlOnalInputMethodService : InputMethodService() {
         val prefs = getSharedPreferences("ol_onal_keyboard", MODE_PRIVATE)
         val selectedId = prefs.getString("theme_id", "dark") ?: "dark"
         val hasPhoto = !prefs.getString("theme_image_path", null).isNullOrEmpty()
-        val panelRowHeight = rowHeightPx * 3 + rowGapPx * 2
+        val panelRowHeight = rowHeightPx * 2 + rowGapPx
         val themeRows: List<List<Triple<String, String, Int>>> = listOf(
             listOf(
                 Triple("dark", "Dark", Color.parseColor("#12151B")),
@@ -1178,6 +1386,96 @@ class OlOnalInputMethodService : InputMethodService() {
             }
             root.addView(row)
         }
+
+        // Effects row: animated colour wave across the keys,
+        // travelling left to right like Desh Keyboard.
+        val selectedEffectId = prefs.getString("effect_id", "none") ?: "none"
+        val effects = listOf(
+            Triple("none", "Normal", currentTheme.divider),
+            Triple("gold_wave", "Gold", Color.parseColor("#FFC84D")),
+            Triple("colour_wave", "Colour", Color.parseColor("#FF5FA2")),
+            Triple("pink_wave", "Pink", Color.parseColor("#FF5FA2")),
+            Triple("blue_wave", "Blue", Color.parseColor("#38BDF8")),
+            Triple(
+                "white_yellow_wave",
+                "White\nYellow",
+                Color.parseColor("#FFD54F")
+            )
+        )
+        val effectRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                panelRowHeight
+            ).apply {
+                bottomMargin = rowGapPx
+            }
+        }
+        effects.forEachIndexed { index, effect ->
+            val isSelected = effect.first == selectedEffectId
+            val button = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                isClickable = true
+                isFocusable = true
+                background = keyBackground(currentTheme.keyChar)
+                contentDescription = effect.second.replace("\n", " ") + " effect"
+                setOnClickListener { view ->
+                    keyFeedback(view)
+                    prefs.edit().putString("effect_id", effect.first).apply()
+                }
+            }
+            button.addView(
+                View(this).apply {
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        if (effect.first == "white_yellow_wave") {
+                            orientation = GradientDrawable.Orientation.LEFT_RIGHT
+                            colors = intArrayOf(
+                                Color.WHITE,
+                                Color.parseColor("#FFD54F")
+                            )
+                        } else {
+                            setColor(effect.third)
+                        }
+                        setStroke(
+                            dp(if (isSelected) 3 else 1),
+                            if (isSelected) {
+                                Color.parseColor("#D97757")
+                            } else {
+                                currentTheme.divider
+                            }
+                        )
+                    }
+                },
+                LinearLayout.LayoutParams(dp(26), dp(26))
+            )
+            button.addView(
+                TextView(this).apply {
+                    text = if (isSelected) "✓ " + effect.second else effect.second
+                    setTextColor(
+                        if (isSelected) {
+                            Color.parseColor("#D97757")
+                        } else {
+                            currentTheme.subtleText
+                        }
+                    )
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                    includeFontPadding = false
+                    gravity = Gravity.CENTER
+                    setPadding(0, dp(6), 0, 0)
+                }
+            )
+            addWeightedKey(
+                effectRow,
+                button,
+                1f,
+                keyGapPx,
+                hasLeftMargin = index > 0,
+                hasRightMargin = index < effects.lastIndex
+            )
+        }
+        root.addView(effectRow)
     }
 
     // Gboard-style resize bar: drag the middle handle up to make the
@@ -1245,7 +1543,10 @@ class OlOnalInputMethodService : InputMethodService() {
                     val rootView = (view.parent as? View)?.parent
                         as? LinearLayout
                     if (rootView != null && rootView.childCount > 2) {
-                        resizeRowViews = (2 until rootView.childCount).map {
+                        val firstRowIndex = if (
+                            prefs.getBoolean("show_suggestions", true)
+                        ) 3 else 2
+                        resizeRowViews = (firstRowIndex until rootView.childCount).map {
                             rootView.getChildAt(it)
                         }
                         resizeBaseRowHeights = resizeRowViews.map {
@@ -1356,6 +1657,124 @@ class OlOnalInputMethodService : InputMethodService() {
             requestHideSelf(0)
         }
         return row
+    }
+
+    // --- Word suggestion strip below the toolbar. It scrolls
+    // sideways, so all 20 words are reachable, and while typing
+    // the matching words come to the front. ---
+    private fun buildSuggestionStrip(heightPx: Int): HorizontalScrollView {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+        suggestionContainer = container
+        val scrollView = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            isFillViewport = false
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                heightPx
+            )
+            addView(container)
+        }
+        suggestionScrollView = scrollView
+        refreshSuggestions()
+        return scrollView
+    }
+
+    private fun refreshSuggestions() {
+        val container = suggestionContainer ?: return
+        val prefix = currentTypedWord
+        val matches = if (prefix.isEmpty()) {
+            suggestionWords
+        } else {
+            suggestionWords.filter { it.startsWith(prefix) }
+        }
+        // No match still shows every word, so the strip never
+        // looks empty or broken while typing another word.
+        val shown = if (matches.isEmpty()) suggestionWords else matches
+        container.removeAllViews()
+        shown.forEachIndexed { index, word ->
+            if (index > 0) {
+                container.addView(
+                    View(this).apply {
+                        setBackgroundColor(currentTheme.divider)
+                    },
+                    LinearLayout.LayoutParams(dp(1), dp(20)).apply {
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+                )
+            }
+            val chip = TextView(this).apply {
+                text = word
+                setTextColor(currentTheme.text)
+                setTextSize(
+                    TypedValue.COMPLEX_UNIT_SP,
+                    minOf(16f * keyTextScale, 19f)
+                )
+                typeface = olOnalTypeface ?: Typeface.DEFAULT
+                includeFontPadding = false
+                gravity = Gravity.CENTER
+                // Same upward nudge as the letter keys, so the
+                // Ol Onal glyphs sit in the middle of the strip.
+                setPadding(dp(14), 0, dp(14), dp(4))
+                maxLines = 1
+                isClickable = true
+                isFocusable = true
+                background = toolbarButtonBackground()
+                contentDescription = word
+                setOnClickListener { view ->
+                    keyFeedback(view)
+                    commitSuggestion(word)
+                }
+            }
+            container.addView(
+                chip,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+        }
+        suggestionScrollView?.post {
+            suggestionScrollView?.scrollTo(0, 0)
+        }
+    }
+
+    private fun commitSuggestion(word: String) {
+        val ic: InputConnection = currentInputConnection ?: return
+        val typed = currentTypedWord
+        if (typed.isNotEmpty()) {
+            // Only remove the typed part when it is really the
+            // text just before the cursor, so a moved cursor can
+            // never make this delete the wrong letters.
+            val beforeCursor = ic.getTextBeforeCursor(typed.length, 0)
+                ?.toString()
+            if (beforeCursor == typed) {
+                val codePoints = typed.codePointCount(0, typed.length)
+                if (!ic.deleteSurroundingTextInCodePoints(codePoints, 0)) {
+                    ic.deleteSurroundingText(typed.length, 0)
+                }
+            }
+        }
+        ic.commitText(word + " ", 1)
+        currentTypedWord = ""
+        refreshSuggestions()
+    }
+
+    private fun isOlOnalText(text: String): Boolean {
+        if (text.isEmpty()) return false
+        var index = 0
+        while (index < text.length) {
+            val codePoint = Character.codePointAt(text, index)
+            if (codePoint !in 0x1E5D0..0x1E5FF) return false
+            index += Character.charCount(codePoint)
+        }
+        return true
     }
 
     private fun toolbarButtonBackground(): StateListDrawable {
@@ -1499,6 +1918,8 @@ class OlOnalInputMethodService : InputMethodService() {
             commitOutput(text)
         } else {
             currentInputConnection?.performContextMenuAction(android.R.id.paste)
+            currentTypedWord = ""
+            refreshSuggestions()
         }
     }
 
@@ -1506,6 +1927,8 @@ class OlOnalInputMethodService : InputMethodService() {
         val ic: InputConnection = currentInputConnection ?: return
         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+        currentTypedWord = ""
+        refreshSuggestions()
     }
 
     private fun addWeightedKey(
@@ -1822,6 +2245,15 @@ class OlOnalInputMethodService : InputMethodService() {
     private fun commitOutput(text: String) {
         val ic: InputConnection = currentInputConnection ?: return
         ic.commitText(text, 1)
+        // Remember the Ol Onal word being typed so the suggestion
+        // strip can bring the matching words to the front. Space,
+        // punctuation, digits and emoji end the word.
+        currentTypedWord = if (isOlOnalText(text)) {
+            currentTypedWord + text
+        } else {
+            ""
+        }
+        refreshSuggestions()
     }
 
     private fun deleteOneCodePoint() {
@@ -1829,6 +2261,8 @@ class OlOnalInputMethodService : InputMethodService() {
         val selected = ic.getSelectedText(0)
         if (!selected.isNullOrEmpty()) {
             ic.commitText("", 1)
+            currentTypedWord = ""
+            refreshSuggestions()
             return
         }
         val deleted = ic.deleteSurroundingTextInCodePoints(1, 0)
@@ -1836,6 +2270,13 @@ class OlOnalInputMethodService : InputMethodService() {
             ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL))
             ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL))
         }
+        if (currentTypedWord.isNotEmpty()) {
+            val lastIndex = currentTypedWord.offsetByCodePoints(
+                currentTypedWord.length, -1
+            )
+            currentTypedWord = currentTypedWord.substring(0, lastIndex)
+        }
+        refreshSuggestions()
     }
 
     private fun handleEnterKey() {
@@ -1855,6 +2296,8 @@ class OlOnalInputMethodService : InputMethodService() {
         } else {
             ic.commitText("\n", 1)
         }
+        currentTypedWord = ""
+        refreshSuggestions()
     }
 
     private fun updateEnterKeyDescription() {
