@@ -1,4 +1,4 @@
-// Ol Onal Keyboard service v17: Nature leaf theme with golden arrow.
+// Ol Onal Keyboard service v17fix: Nature leaf theme, nested class fix.
 package com.example.ime
 
 import android.annotation.SuppressLint
@@ -232,6 +232,32 @@ class OlOnalInputMethodService : InputMethodService() {
         var baseFillColor: Int = Color.TRANSPARENT
     }
 
+    // Small holders for the Nature arrow and leaf background.
+    // They sit at service level because Kotlin does not allow
+    // a class inside an inner class.
+    private data class ArrowShot(
+        val x: Float,
+        val startY: Float,
+        val startedAtMs: Long
+    )
+
+    private data class BokehSpot(
+        val x: Float,
+        val y: Float,
+        val radiusDp: Float,
+        val alpha: Int,
+        val colour: Int
+    )
+
+    private data class LeafSpot(
+        val x: Float,
+        val y: Float,
+        val sizeDp: Float,
+        val angle: Float,
+        val alpha: Int,
+        val colour: Int
+    )
+
     // Water drop rings drawn over the whole keyboard from the
     // tapped key, three rings fading as they spread. The same
     // foreground also draws the Nature theme golden arrows, one
@@ -246,11 +272,6 @@ class OlOnalInputMethodService : InputMethodService() {
         private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
         }
-        private data class ArrowShot(
-            val x: Float,
-            val startY: Float,
-            val startedAtMs: Long
-        )
         private val arrows = mutableListOf<ArrowShot>()
         private val arrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.YELLOW
@@ -385,14 +406,6 @@ class OlOnalInputMethodService : InputMethodService() {
         private var drawableAlpha: Int = 255
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val leafPath = Path()
-
-        private data class BokehSpot(
-            val x: Float,
-            val y: Float,
-            val radiusDp: Float,
-            val alpha: Int,
-            val colour: Int
-        )
         private val bokeh = listOf(
             BokehSpot(0.08f, 0.10f, 42f, 70, 0x8DFF6A),
             BokehSpot(0.24f, 0.04f, 26f, 90, 0xD8FF9A),
@@ -405,15 +418,6 @@ class OlOnalInputMethodService : InputMethodService() {
             BokehSpot(0.62f, 0.88f, 30f, 55, 0x86F25E),
             BokehSpot(0.94f, 0.80f, 40f, 45, 0x66DE4E),
             BokehSpot(0.05f, 0.86f, 28f, 60, 0xA8FF7A)
-        )
-
-        private data class LeafSpot(
-            val x: Float,
-            val y: Float,
-            val sizeDp: Float,
-            val angle: Float,
-            val alpha: Int,
-            val colour: Int
         )
         private val leaves = listOf(
             LeafSpot(0.04f, 0.08f, 54f, -35f, 210, 0x2FA84F),
