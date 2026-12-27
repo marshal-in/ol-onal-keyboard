@@ -1,4 +1,4 @@
-// Ol Onal Keyboard service v12: Settings button in toolbar and tools.
+// Ol Onal Keyboard service v15: Dark RGB Glow sweep on switch and touch.
 package com.example.ime
 
 import android.annotation.SuppressLint
@@ -170,17 +170,25 @@ class OlOnalInputMethodService : InputMethodService() {
     private var currentTheme: KeyboardTheme = themeForId("dark")
     private var currentEffectId: String = "none"
 
-    // Two click effects, two different kinds, as the user
-    // explained: water_ripple spreads from the tapped key like a
-    // drop falling into water, and the photo theme is removed
-    // while it is on. neon_border changes colour on every tap
-    // and its wave spreads out from wherever the tap happened,
-    // so the direction follows the tap. Both keep black keys
-    // with white letters on any theme, and both show even when
-    // Show key borders is off.
+    // Special effects, as the user explained: water_ripple
+    // spreads from the tapped key like a drop falling into
+    // water, and the photo theme is removed while it is on.
+    // neon_border changes colour on every tap and its wave
+    // spreads out from wherever the tap happened, so the
+    // direction follows the tap. dark_rgb_glow is the combined
+    // special effect the user asked for: dark theme, RGB border,
+    // glow on every key press, ripple touch, and light sweep,
+    // all together. The colour does not keep turning on its
+    // own: it changes only on touch. Switching to the effect
+    // shows the light sweep once, like a bike meter needle
+    // sweeping when the key is turned on, and every touch
+    // shows the effect and animation again.
+    // All keep black keys with white letters on any theme, and
+    // show even when Show key borders is off.
     private val isClickEffect: Boolean
         get() = currentEffectId == "water_ripple" ||
-            currentEffectId == "neon_border"
+            currentEffectId == "neon_border" ||
+            currentEffectId == "dark_rgb_glow"
 
     private fun keyTextColor(): Int =
         if (isClickEffect) Color.WHITE else currentTheme.text
@@ -201,6 +209,7 @@ class OlOnalInputMethodService : InputMethodService() {
         var phase: Float = 0f
         var centreX: Float = 0f
         var centreY: Float = 0f
+        var baseFillColor: Int = Color.TRANSPARENT
     }
 
     // Water drop rings drawn over the whole keyboard from the
@@ -210,6 +219,7 @@ class OlOnalInputMethodService : InputMethodService() {
         var originY: Float = 0f
         var progress: Float = 1f
         var active: Boolean = false
+        var strength: Float = 1f
         private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
         }
@@ -225,7 +235,8 @@ class OlOnalInputMethodService : InputMethodService() {
                 if (ringProgress <= 0f) continue
                 val fade = (1f - progress) * (1f - ring * 0.28f)
                 ringPaint.color = Color.argb(
-                    (fade * 190f).roundToInt().coerceIn(0, 255),
+                    (fade * strength * 190f).roundToInt()
+                        .coerceIn(0, 255),
                     125, 211, 252
                 )
                 ringPaint.strokeWidth = dp(2).toFloat()
@@ -258,21 +269,38 @@ class OlOnalInputMethodService : InputMethodService() {
     private var waveOriginY: Float = 0f
     private var waveStartedAtMs: Long = 0L
     private var waveActive: Boolean = false
+    private var touchRippleActive: Boolean = false
+    private var touchRippleStartedAtMs: Long = 0L
+    private var sweepActive: Boolean = false
+    private var sweepStartedAtMs: Long = 0L
     private var neonBaseHue: Float = 140f
     private var effectStartedAtMs: Long = 0L
     private val effectHandler = Handler(Looper.getMainLooper())
     private val effectRunnable = object : Runnable {
         override fun run() {
-            if (currentEffectId == "none" || effectRoot == null) {
+            if (effectRoot == null) return
+            if (currentEffectId == "none" && !touchRippleActive) {
                 return
             }
             updateEffectFrame()
-            // Click effects run only while their wave is spreading,
-            // then stop. The older wave effects run continuously.
-            if (isClickEffect && !waveActive) return
+            // Special effects run only while their wave or sweep
+            // is showing, then stop and rest. The colour changes
+            // on touch only, it does not keep turning. The older
+            // light sweep waves run continuously. A plain touch
+            // ripple runs briefly.
+            if (isClickEffect && !waveActive && !sweepActive) {
+                return
+            }
+            if (currentEffectId == "none" && !touchRippleActive) {
+                return
+            }
             effectHandler.postDelayed(
                 this,
-                if (isClickEffect) 16L else 50L
+                if (waveActive || touchRippleActive || sweepActive) {
+                    16L
+                } else {
+                    50L
+                }
             )
         }
     }
@@ -385,6 +413,8 @@ class OlOnalInputMethodService : InputMethodService() {
         effectForeground = null
         rippleForeground = null
         waveActive = false
+        touchRippleActive = false
+        sweepActive = false
         enterKeyView = null
         suggestionContainer = null
         suggestionScrollView = null
@@ -418,14 +448,14 @@ class OlOnalInputMethodService : InputMethodService() {
         // Water ripple removes the attached photo while it is on:
         // the keyboard falls back to the dark background, and the
         // photo returns when another effect or Normal is chosen.
-        val effectiveThemeId =
-            if (currentEffectId == "water_ripple" &&
-                themeId == "custom"
-            ) {
-                "dark"
-            } else {
-                themeId
-            }
+        // Dark RGB Glow is a dark theme special effect, so it
+        // forces the dark background on any theme.
+        val effectiveThemeId = when {
+            currentEffectId == "dark_rgb_glow" -> "dark"
+            currentEffectId == "water_ripple" &&
+                themeId == "custom" -> "dark"
+            else -> themeId
+        }
         currentTheme = themeForId(effectiveThemeId, themeKeyVisibility)
         // Photo visibility: 0 hides the photo, 100 shows it fully.
         val themeBrightness = sizePrefs.getInt("theme_brightness", 46)
@@ -537,7 +567,11 @@ class OlOnalInputMethodService : InputMethodService() {
             effectForeground = wash
             root.foreground = wash
         }
-        if (currentEffectId == "water_ripple") {
+        if (currentEffectId != "colour_wave") {
+            // Ripple touch on every tap. Full strength in the
+            // water ripple effect, softer in every other effect
+            // and in Normal. Colour wave keeps its colour wash
+            // foreground instead.
             val ripple = ClickRippleDrawable()
             rippleForeground = ripple
             root.foreground = ripple
@@ -545,12 +579,27 @@ class OlOnalInputMethodService : InputMethodService() {
         if (currentEffectId != "none") {
             root.post {
                 assignEffectPhases(root, root)
-                if (isClickEffect) {
-                    // Paint the resting look once. After that the
-                    // animation runs only when a key is tapped.
-                    updateEffectFrame()
-                } else {
-                    startEffectAnimation()
+                when {
+                    currentEffectId == "dark_rgb_glow" -> {
+                        // Switching to this effect shows the light
+                        // sweep once, like a bike meter needle
+                        // sweeping when the key is turned on. Then
+                        // it rests until a touch.
+                        sweepActive = true
+                        sweepStartedAtMs = System.currentTimeMillis()
+                        effectHandler.removeCallbacks(effectRunnable)
+                        effectHandler.post(effectRunnable)
+                    }
+                    isClickEffect -> {
+                        // Paint the resting look once. After that
+                        // the animation runs only when a key is
+                        // tapped.
+                        updateEffectFrame()
+                    }
+                    else -> {
+                        // Light sweep waves animate continuously.
+                        startEffectAnimation()
+                    }
                 }
             }
         }
@@ -1088,7 +1137,8 @@ class OlOnalInputMethodService : InputMethodService() {
             cornerRadius = dp(10).toFloat()
             setColor(normalFill)
             when {
-                currentEffectId == "neon_border" ->
+                currentEffectId == "neon_border" ||
+                    currentEffectId == "dark_rgb_glow" ->
                     setStroke(dp(2), Color.parseColor("#22C55E"))
                 currentEffectId == "water_ripple" ->
                     setStroke(dp(1), Color.TRANSPARENT)
@@ -1096,21 +1146,33 @@ class OlOnalInputMethodService : InputMethodService() {
                     setStroke(dp(1), currentTheme.divider)
             }
         }
+        // Glow effect on every key press: the pressed key fills
+        // brighter and gets a bright glowing border in the
+        // effect colour, in every theme and every effect.
+        val glowColour = when (currentEffectId) {
+            "water_ripple", "blue_wave" ->
+                Color.parseColor("#38BDF8")
+            "neon_border", "dark_rgb_glow" -> Color.WHITE
+            "gold_wave", "white_yellow_wave" ->
+                Color.parseColor("#FFC84D")
+            "pink_wave", "colour_wave" ->
+                Color.parseColor("#FF5FA2")
+            else -> Color.parseColor("#D97757")
+        }
+        val pressedBase = when (currentEffectId) {
+            "water_ripple" -> Color.parseColor("#164E63")
+            "neon_border", "dark_rgb_glow" ->
+                Color.parseColor("#2A2A2A")
+            else -> pressedColor ?: currentTheme.keyPressed
+        }
         val pressed = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(10).toFloat()
-            setColor(
-                when (currentEffectId) {
-                    "water_ripple" -> Color.parseColor("#164E63")
-                    "neon_border" -> Color.parseColor("#2A2A2A")
-                    else -> pressedColor ?: currentTheme.keyPressed
-                }
-            )
-            if (currentEffectId == "neon_border") {
-                setStroke(dp(2), Color.WHITE)
-            }
+            setColor(blendColours(pressedBase, glowColour, 0.30f))
+            setStroke(dp(2), glowColour)
         }
         return EffectKeyDrawable(normal).apply {
+            baseFillColor = normalFill
             addState(intArrayOf(android.R.attr.state_pressed), pressed)
             addState(intArrayOf(), normal)
             effectKeys.add(this)
@@ -1166,7 +1228,6 @@ class OlOnalInputMethodService : InputMethodService() {
     // to the right, tapping at the top sends it down, and so on.
     // Neon also steps its colour on every tap.
     private fun startClickWave(view: View) {
-        if (!isClickEffect) return
         val root = effectRoot ?: return
         val rootLocation = IntArray(2)
         val viewLocation = IntArray(2)
@@ -1175,15 +1236,34 @@ class OlOnalInputMethodService : InputMethodService() {
         waveOriginX = viewLocation[0] + view.width / 2f - rootLocation[0]
         waveOriginY = viewLocation[1] + view.height / 2f - rootLocation[1]
         waveStartedAtMs = System.currentTimeMillis()
-        waveActive = true
-        if (currentEffectId == "neon_border") {
+        waveActive = isClickEffect
+        touchRippleActive = rippleForeground != null &&
+            currentEffectId != "water_ripple" &&
+            currentEffectId != "dark_rgb_glow"
+        touchRippleStartedAtMs = waveStartedAtMs
+        if (currentEffectId == "neon_border" ||
+            currentEffectId == "dark_rgb_glow"
+        ) {
+            // Colour changes on touch only, one step per touch.
             neonBaseHue = (neonBaseHue + 45f) % 360f
+        }
+        if (currentEffectId == "dark_rgb_glow") {
+            // Every touch shows the light sweep again.
+            sweepActive = true
+            sweepStartedAtMs = waveStartedAtMs
         }
         rippleForeground?.apply {
             originX = waveOriginX
             originY = waveOriginY
             progress = 0f
             active = true
+            strength = if (currentEffectId == "water_ripple" ||
+                currentEffectId == "dark_rgb_glow"
+            ) {
+                1f
+            } else {
+                0.45f
+            }
             invalidateSelf()
         }
         effectHandler.removeCallbacks(effectRunnable)
@@ -1227,6 +1307,28 @@ class OlOnalInputMethodService : InputMethodService() {
             this.progress = progress
             active = waveActive
             invalidateSelf()
+        }
+        // Light sweep position for Dark RGB Glow: the bright band
+        // travels left to right, then back right to left, like a
+        // bike meter needle sweeping up and returning. It runs
+        // once on switch and once per touch, never continuously.
+        var sweepX = -1f
+        var sweepFade = 0f
+        if (currentEffectId == "dark_rgb_glow" && sweepActive) {
+            val sweepDurationMs = 1500L
+            val sweepElapsedMs =
+                System.currentTimeMillis() - sweepStartedAtMs
+            if (sweepElapsedMs >= sweepDurationMs) {
+                sweepActive = false
+            } else {
+                val t = sweepElapsedMs / sweepDurationMs.toFloat()
+                sweepX = if (t < 0.5f) {
+                    -0.25f + t * 2f * 1.5f
+                } else {
+                    1.25f - (t - 0.5f) * 2f * 1.5f
+                }
+                sweepFade = 1f - t * 0.25f
+            }
         }
         for (key in effectKeys) {
             val distance = hypot(
@@ -1279,29 +1381,70 @@ class OlOnalInputMethodService : InputMethodService() {
                 } else {
                     0f
                 }
+                val sweepIntensity = if (sweepFade > 0f) {
+                    val sweepDistance = abs(key.phase - sweepX)
+                    val raw = (1f - sweepDistance / 0.28f)
+                        .coerceIn(0f, 1f)
+                    raw * raw * (3f - 2f * raw) * sweepFade
+                } else {
+                    0f
+                }
+                val intensity = maxOf(waveIntensity, sweepIntensity)
+                // RGB border colour rests between touches and
+                // changes only when a touch steps it.
                 val hue = (neonBaseHue + key.phase * 140f +
                     distance / maxOf(1, root.width) * 60f) % 360f
                 val neon = Color.HSVToColor(
                     floatArrayOf(
                         hue,
                         0.85f,
-                        0.72f + 0.28f * waveIntensity
+                        0.85f + 0.15f * intensity
                     )
                 )
-                key.normalDrawable.setColor(Color.BLACK)
+                // Glow fill: the key lights up inside as the
+                // sweep or the tap ripple passes over it.
+                key.normalDrawable.setColor(
+                    blendColours(
+                        Color.BLACK,
+                        neon,
+                        intensity * 0.32f
+                    )
+                )
                 key.normalDrawable.setStroke(
-                    dp(2) + (dp(2) * waveIntensity).roundToInt(),
+                    dp(2) + (dp(2) * intensity).roundToInt(),
                     blendColours(
                         neon,
                         Color.WHITE,
-                        waveIntensity * 0.35f
+                        intensity * 0.35f
                     )
                 )
             }
         }
     }
 
+    private fun updateTouchRipple() {
+        if (!touchRippleActive) return
+        val progress = (System.currentTimeMillis() -
+            touchRippleStartedAtMs) / 650f
+        if (progress >= 1f) {
+            touchRippleActive = false
+            rippleForeground?.apply {
+                this.progress = 1f
+                active = false
+                invalidateSelf()
+            }
+            return
+        }
+        rippleForeground?.apply {
+            this.progress = progress
+            active = true
+            invalidateSelf()
+        }
+    }
+
     private fun updateEffectFrame() {
+        updateTouchRipple()
+        if (currentEffectId == "none") return
         if (isClickEffect) {
             updateClickWaveFrame()
             return
@@ -1353,6 +1496,15 @@ class OlOnalInputMethodService : InputMethodService() {
             key.normalDrawable.setStroke(
                 dp(1) + (dp(1) * intensity).roundToInt(),
                 strokeColour
+            )
+            // Light sweep: the key fill itself lights up as the
+            // bright band passes, not only the border.
+            key.normalDrawable.setColor(
+                blendColours(
+                    key.baseFillColor,
+                    glow,
+                    intensity * 0.30f
+                )
             )
         }
         if (currentEffectId == "colour_wave") {
@@ -1674,7 +1826,7 @@ class OlOnalInputMethodService : InputMethodService() {
         }
 
         // Effects row: Normal and the colour waves. Below it, the
-        // Special Effect row holds the two dark click effects, as
+        // Special Effect row holds the dark special effects, as
         // the user asked. Each row is one letter-row tall so the
         // Theme page keeps the same total height as before.
         val savedSelectedEffectId =
@@ -1706,6 +1858,11 @@ class OlOnalInputMethodService : InputMethodService() {
                 "neon_border",
                 "Dark Neon",
                 Color.parseColor("#22C55E")
+            ),
+            Triple(
+                "dark_rgb_glow",
+                "Dark RGB",
+                Color.parseColor("#FF5FA2")
             )
         )
 
@@ -1772,7 +1929,9 @@ class OlOnalInputMethodService : InputMethodService() {
                                     Color.WHITE,
                                     Color.parseColor("#FFD54F")
                                 )
-                            } else if (effect.first == "neon_border") {
+                            } else if (effect.first == "neon_border" ||
+                                effect.first == "dark_rgb_glow"
+                            ) {
                                 orientation =
                                     GradientDrawable.Orientation.LEFT_RIGHT
                                 colors = intArrayOf(
