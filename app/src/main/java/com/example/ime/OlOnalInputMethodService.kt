@@ -1,4 +1,4 @@
-// Ol Onal Keyboard service v15: Dark RGB Glow sweep on switch and touch.
+// Ol Onal Keyboard service v17: Nature leaf theme with golden arrow.
 package com.example.ime
 
 import android.annotation.SuppressLint
@@ -13,9 +13,13 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
@@ -54,13 +58,17 @@ import java.io.File
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 class OlOnalInputMethodService : InputMethodService() {
 
     private enum class KeyboardPage { MAIN, SYMBOLS, EMOJI, TOOLS, THEMES, RESIZE }
 
     // One neat set of colours per theme. The settings screen shows the
-    // same theme ids: dark, light, green, blue, purple, maroon, custom.
+    // same theme ids: dark, light, green, blue, purple, maroon,
+    // nature, custom. Nature is the green leaf picture theme the
+    // user showed: leaf bokeh background, dark green keys with a
+    // neon green border, and a golden arrow from every tapped key.
     private data class KeyboardTheme(
         val background: Int,
         val divider: Int,
@@ -140,6 +148,17 @@ class OlOnalInputMethodService : InputMethodService() {
                 subtleText = Color.parseColor("#D6A3A8"),
                 previewBackground = Color.parseColor("#371A20")
             )
+            "nature" -> KeyboardTheme(
+                background = Color.parseColor("#062B12"),
+                divider = Color.parseColor("#46FF23"),
+                keyChar = Color.argb(218, 4, 42, 18),
+                keyAction = Color.argb(228, 3, 36, 15),
+                keyPressed = Color.parseColor("#1E7A2E"),
+                enter = Color.parseColor("#16A34A"),
+                text = Color.WHITE,
+                subtleText = Color.parseColor("#CFFFD0"),
+                previewBackground = Color.parseColor("#0A3D1A")
+            )
             "custom" -> KeyboardTheme(
                 // Photo theme: translucent keys over the picture.
                 // Alpha comes from the user's Key visibility setting.
@@ -168,6 +187,7 @@ class OlOnalInputMethodService : InputMethodService() {
     }
 
     private var currentTheme: KeyboardTheme = themeForId("dark")
+    private var currentThemeId: String = "dark"
     private var currentEffectId: String = "none"
 
     // Special effects, as the user explained: water_ripple
@@ -213,7 +233,10 @@ class OlOnalInputMethodService : InputMethodService() {
     }
 
     // Water drop rings drawn over the whole keyboard from the
-    // tapped key, three rings fading as they spread.
+    // tapped key, three rings fading as they spread. The same
+    // foreground also draws the Nature theme golden arrows, one
+    // launched upward from every tapped key, like the picture
+    // and the ArrowKeyboardView code the user showed.
     private inner class ClickRippleDrawable : Drawable() {
         var originX: Float = 0f
         var originY: Float = 0f
@@ -223,8 +246,100 @@ class OlOnalInputMethodService : InputMethodService() {
         private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
         }
+        private data class ArrowShot(
+            val x: Float,
+            val startY: Float,
+            val startedAtMs: Long
+        )
+        private val arrows = mutableListOf<ArrowShot>()
+        private val arrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.YELLOW
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+        private val headPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.YELLOW
+            style = Paint.Style.FILL
+        }
+
+        fun launchArrow(x: Float, startY: Float) {
+            if (arrows.size >= 12) arrows.removeAt(0)
+            arrows.add(
+                ArrowShot(x, startY, System.currentTimeMillis())
+            )
+            invalidateSelf()
+        }
+
+        fun hasLiveArrows(): Boolean {
+            val now = System.currentTimeMillis()
+            arrows.removeAll { now - it.startedAtMs >= 800L }
+            return arrows.isNotEmpty()
+        }
+
+        private fun drawArrows(canvas: Canvas) {
+            val now = System.currentTimeMillis()
+            val iterator = arrows.iterator()
+            while (iterator.hasNext()) {
+                val arrow = iterator.next()
+                val progress = (now - arrow.startedAtMs) / 800f
+                if (progress >= 1f) {
+                    iterator.remove()
+                    continue
+                }
+                val y = arrow.startY -
+                    progress * bounds.height() * 1.05f
+                val fade = 1f - progress
+                // Golden light trail with a soft glow.
+                arrowPaint.color = Color.YELLOW
+                arrowPaint.strokeWidth = dp(5).toFloat()
+                arrowPaint.alpha = (fade * 255f).roundToInt()
+                arrowPaint.setShadowLayer(
+                    dp(12).toFloat(), 0f, 0f, Color.YELLOW
+                )
+                canvas.drawLine(
+                    arrow.x, y + dp(55), arrow.x, y, arrowPaint
+                )
+                arrowPaint.clearShadowLayer()
+                // Spiral ring swirling around the shaft, as in
+                // the picture.
+                arrowPaint.strokeWidth = dp(2).toFloat()
+                arrowPaint.alpha = (fade * 190f).roundToInt()
+                canvas.drawArc(
+                    RectF(
+                        arrow.x - dp(22),
+                        y + dp(14),
+                        arrow.x + dp(22),
+                        y + dp(38)
+                    ),
+                    progress * 540f,
+                    250f,
+                    false,
+                    arrowPaint
+                )
+                // Arrow head.
+                headPaint.alpha = (fade * 255f).roundToInt()
+                val head = Path().apply {
+                    moveTo(arrow.x, y - dp(14))
+                    lineTo(arrow.x - dp(11), y + dp(6))
+                    lineTo(arrow.x + dp(11), y + dp(6))
+                    close()
+                }
+                canvas.drawPath(head, headPaint)
+                // Sparkle particles beside the trail.
+                headPaint.alpha = (fade * 220f).roundToInt()
+                for (i in 0..4) {
+                    val px = arrow.x +
+                        sin(now / 60f + i) * dp(9)
+                    val py = y + i * dp(10)
+                    canvas.drawCircle(
+                        px, py, dp(3).toFloat() / 1.2f, headPaint
+                    )
+                }
+            }
+        }
 
         override fun draw(canvas: Canvas) {
+            drawArrows(canvas)
             if (!active || progress >= 1f) return
             val maxRadius = hypot(
                 bounds.width().toFloat(),
@@ -261,6 +376,154 @@ class OlOnalInputMethodService : InputMethodService() {
         override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
     }
 
+    // Nature theme background drawn in code, like the picture
+    // the user showed: deep green gradient, soft light bokeh
+    // circles, and leaves around the edges and floating over
+    // the keys. No photo file is needed, so it works on every
+    // install.
+    private inner class NatureBackgroundDrawable : Drawable() {
+        private var drawableAlpha: Int = 255
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val leafPath = Path()
+
+        private data class BokehSpot(
+            val x: Float,
+            val y: Float,
+            val radiusDp: Float,
+            val alpha: Int,
+            val colour: Int
+        )
+        private val bokeh = listOf(
+            BokehSpot(0.08f, 0.10f, 42f, 70, 0x8DFF6A),
+            BokehSpot(0.24f, 0.04f, 26f, 90, 0xD8FF9A),
+            BokehSpot(0.46f, 0.12f, 54f, 55, 0x6FE85A),
+            BokehSpot(0.68f, 0.05f, 30f, 95, 0xE4FFB0),
+            BokehSpot(0.88f, 0.14f, 48f, 65, 0x7DFF5E),
+            BokehSpot(0.16f, 0.42f, 34f, 45, 0x5ED64A),
+            BokehSpot(0.82f, 0.46f, 38f, 50, 0x9DFF70),
+            BokehSpot(0.36f, 0.78f, 44f, 40, 0x4CC93E),
+            BokehSpot(0.62f, 0.88f, 30f, 55, 0x86F25E),
+            BokehSpot(0.94f, 0.80f, 40f, 45, 0x66DE4E),
+            BokehSpot(0.05f, 0.86f, 28f, 60, 0xA8FF7A)
+        )
+
+        private data class LeafSpot(
+            val x: Float,
+            val y: Float,
+            val sizeDp: Float,
+            val angle: Float,
+            val alpha: Int,
+            val colour: Int
+        )
+        private val leaves = listOf(
+            LeafSpot(0.04f, 0.08f, 54f, -35f, 210, 0x2FA84F),
+            LeafSpot(0.13f, 0.20f, 38f, 25f, 180, 0x46C95E),
+            LeafSpot(0.30f, 0.06f, 34f, -15f, 170, 0x57D96B),
+            LeafSpot(0.55f, 0.10f, 28f, 40f, 150, 0x3DBB57),
+            LeafSpot(0.74f, 0.06f, 42f, -30f, 190, 0x4CC963),
+            LeafSpot(0.93f, 0.10f, 58f, 35f, 215, 0x2E9E4A),
+            LeafSpot(0.97f, 0.34f, 40f, 65f, 175, 0x45C25C),
+            LeafSpot(0.03f, 0.38f, 36f, -60f, 170, 0x3DB457),
+            LeafSpot(0.20f, 0.58f, 26f, 50f, 130, 0x57D96B),
+            LeafSpot(0.86f, 0.62f, 28f, -45f, 135, 0x4CC963),
+            LeafSpot(0.08f, 0.78f, 44f, 30f, 190, 0x35A852),
+            LeafSpot(0.42f, 0.94f, 32f, -20f, 150, 0x46C95E),
+            LeafSpot(0.70f, 0.92f, 38f, 45f, 165, 0x3DBB57),
+            LeafSpot(0.95f, 0.86f, 50f, -40f, 205, 0x2FA84F)
+        )
+
+        override fun draw(canvas: Canvas) {
+            val width = bounds.width().toFloat()
+            val height = bounds.height().toFloat()
+            if (width <= 0f || height <= 0f) return
+            paint.style = Paint.Style.FILL
+            paint.shader = LinearGradient(
+                0f, 0f, 0f, height,
+                intArrayOf(
+                    Color.parseColor("#0E5A24"),
+                    Color.parseColor("#063015"),
+                    Color.parseColor("#021F0B")
+                ),
+                null,
+                Shader.TileMode.CLAMP
+            )
+            paint.alpha = drawableAlpha
+            canvas.drawRect(bounds, paint)
+            // Soft sunlight glow from the top.
+            paint.shader = RadialGradient(
+                width * 0.5f,
+                height * 0.02f,
+                width * 0.75f,
+                Color.argb(115, 170, 255, 110),
+                Color.TRANSPARENT,
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(bounds, paint)
+            paint.shader = null
+            // Bokeh light circles.
+            for (spot in bokeh) {
+                paint.color = Color.argb(
+                    spot.alpha * drawableAlpha / 255,
+                    Color.red(spot.colour),
+                    Color.green(spot.colour),
+                    Color.blue(spot.colour)
+                )
+                canvas.drawCircle(
+                    spot.x * width,
+                    spot.y * height,
+                    dp(spot.radiusDp.roundToInt()).toFloat(),
+                    paint
+                )
+            }
+            // Leaves with a centre vein.
+            for (leaf in leaves) {
+                val size = dp(leaf.sizeDp.roundToInt()).toFloat()
+                canvas.save()
+                canvas.translate(leaf.x * width, leaf.y * height)
+                canvas.rotate(leaf.angle)
+                leafPath.reset()
+                leafPath.moveTo(0f, -size / 2f)
+                leafPath.quadTo(
+                    size * 0.55f, -size * 0.15f, 0f, size / 2f
+                )
+                leafPath.quadTo(
+                    -size * 0.55f, -size * 0.15f, 0f, -size / 2f
+                )
+                leafPath.close()
+                paint.style = Paint.Style.FILL
+                paint.color = Color.argb(
+                    leaf.alpha * drawableAlpha / 255,
+                    Color.red(leaf.colour),
+                    Color.green(leaf.colour),
+                    Color.blue(leaf.colour)
+                )
+                canvas.drawPath(leafPath, paint)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = dp(1).toFloat()
+                paint.color = Color.argb(
+                    leaf.alpha / 2 * drawableAlpha / 255,
+                    220, 255, 190
+                )
+                canvas.drawLine(
+                    0f, -size / 2f, 0f, size / 2f, paint
+                )
+                canvas.restore()
+            }
+            paint.style = Paint.Style.FILL
+        }
+
+        override fun setAlpha(alpha: Int) {
+            drawableAlpha = alpha
+        }
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            paint.colorFilter = colorFilter
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.OPAQUE
+    }
+
     private val effectKeys = mutableListOf<EffectKeyDrawable>()
     private var effectRoot: View? = null
     private var effectForeground: GradientDrawable? = null
@@ -273,13 +536,16 @@ class OlOnalInputMethodService : InputMethodService() {
     private var touchRippleStartedAtMs: Long = 0L
     private var sweepActive: Boolean = false
     private var sweepStartedAtMs: Long = 0L
+    private var arrowActive: Boolean = false
     private var neonBaseHue: Float = 140f
     private var effectStartedAtMs: Long = 0L
     private val effectHandler = Handler(Looper.getMainLooper())
     private val effectRunnable = object : Runnable {
         override fun run() {
             if (effectRoot == null) return
-            if (currentEffectId == "none" && !touchRippleActive) {
+            if (currentEffectId == "none" && !touchRippleActive &&
+                !arrowActive
+            ) {
                 return
             }
             updateEffectFrame()
@@ -291,12 +557,16 @@ class OlOnalInputMethodService : InputMethodService() {
             if (isClickEffect && !waveActive && !sweepActive) {
                 return
             }
-            if (currentEffectId == "none" && !touchRippleActive) {
+            if (currentEffectId == "none" && !touchRippleActive &&
+                !arrowActive
+            ) {
                 return
             }
             effectHandler.postDelayed(
                 this,
-                if (waveActive || touchRippleActive || sweepActive) {
+                if (waveActive || touchRippleActive || sweepActive ||
+                    arrowActive
+                ) {
                     16L
                 } else {
                     50L
@@ -415,6 +685,7 @@ class OlOnalInputMethodService : InputMethodService() {
         waveActive = false
         touchRippleActive = false
         sweepActive = false
+        arrowActive = false
         enterKeyView = null
         suggestionContainer = null
         suggestionScrollView = null
@@ -445,17 +716,16 @@ class OlOnalInputMethodService : InputMethodService() {
         } else {
             savedEffectId
         }
-        // Water ripple removes the attached photo while it is on:
-        // the keyboard falls back to the dark background, and the
-        // photo returns when another effect or Normal is chosen.
-        // Dark RGB Glow is a dark theme special effect, so it
-        // forces the dark background on any theme.
-        val effectiveThemeId = when {
-            currentEffectId == "dark_rgb_glow" -> "dark"
-            currentEffectId == "water_ripple" &&
-                themeId == "custom" -> "dark"
-            else -> themeId
+        // Special effects are dark only, as the user said: only
+        // dark stays, no box is seen at rest. The photo and any
+        // other theme are removed while a special effect is on,
+        // and return when another effect or Normal is chosen.
+        val effectiveThemeId = if (isClickEffect) {
+            "dark"
+        } else {
+            themeId
         }
+        currentThemeId = effectiveThemeId
         currentTheme = themeForId(effectiveThemeId, themeKeyVisibility)
         // Photo visibility: 0 hides the photo, 100 shows it fully.
         val themeBrightness = sizePrefs.getInt("theme_brightness", 46)
@@ -557,34 +827,35 @@ class OlOnalInputMethodService : InputMethodService() {
         )
 
         effectRoot = root
+        // Ripple touch on every tap, and the Nature golden
+        // arrows. Full strength in the water ripple effect,
+        // softer in every other effect and in Normal.
+        val ripple = ClickRippleDrawable()
+        rippleForeground = ripple
         if (currentEffectId == "colour_wave") {
             // A soft colour wash over the whole keyboard, moving
-            // left to right. Low alpha, so a photo theme still shows.
+            // left to right. Low alpha, so a photo theme still
+            // shows. The ripple and arrows draw over the wash.
             val wash = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT)
             )
             effectForeground = wash
-            root.foreground = wash
-        }
-        if (currentEffectId != "colour_wave") {
-            // Ripple touch on every tap. Full strength in the
-            // water ripple effect, softer in every other effect
-            // and in Normal. Colour wave keeps its colour wash
-            // foreground instead.
-            val ripple = ClickRippleDrawable()
-            rippleForeground = ripple
+            root.foreground = LayerDrawable(arrayOf(wash, ripple))
+        } else {
             root.foreground = ripple
         }
         if (currentEffectId != "none") {
             root.post {
                 assignEffectPhases(root, root)
                 when {
-                    currentEffectId == "dark_rgb_glow" -> {
+                    currentEffectId == "dark_rgb_glow" ||
+                        currentEffectId == "neon_border" -> {
                         // Switching to this effect shows the light
                         // sweep once, like a bike meter needle
-                        // sweeping when the key is turned on. Then
-                        // it rests until a touch.
+                        // sweeping from 0 to full and back when
+                        // the key is turned on. Then it rests
+                        // plain dark until a touch.
                         sweepActive = true
                         sweepStartedAtMs = System.currentTimeMillis()
                         effectHandler.removeCallbacks(effectRunnable)
@@ -1124,11 +1395,13 @@ class OlOnalInputMethodService : InputMethodService() {
         // Borders off means no key box at all, like Desh/ Gboard:
         // only the letter or icon shows on the keyboard background.
         // The spacebar keeps its box in both conditions, and the box
-        // still flashes while any key is pressed. The black key
-        // effects are the exception: their black box, and the neon
-        // border, show even with borders off.
+        // still flashes while any key is pressed. Special effects
+        // rest plain dark with no box and no border at all, as the
+        // user said: the border and box appear only while the
+        // wave or sweep is passing after a touch or a switch.
         val normalFill = when {
-            isClickEffect -> Color.BLACK
+            isClickEffect -> currentTheme.background
+            currentThemeId == "nature" -> fillColor
             showKeyBorders || keepBoxWhenBordersOff -> fillColor
             else -> Color.TRANSPARENT
         }
@@ -1139,9 +1412,11 @@ class OlOnalInputMethodService : InputMethodService() {
             when {
                 currentEffectId == "neon_border" ||
                     currentEffectId == "dark_rgb_glow" ->
-                    setStroke(dp(2), Color.parseColor("#22C55E"))
+                    setStroke(dp(1), Color.TRANSPARENT)
                 currentEffectId == "water_ripple" ->
                     setStroke(dp(1), Color.TRANSPARENT)
+                currentThemeId == "nature" ->
+                    setStroke(dp(2), currentTheme.divider)
                 showKeyBorders || currentEffectId != "none" ->
                     setStroke(dp(1), currentTheme.divider)
             }
@@ -1157,7 +1432,11 @@ class OlOnalInputMethodService : InputMethodService() {
                 Color.parseColor("#FFC84D")
             "pink_wave", "colour_wave" ->
                 Color.parseColor("#FF5FA2")
-            else -> Color.parseColor("#D97757")
+            else -> if (currentThemeId == "nature") {
+                Color.parseColor("#FFC84D")
+            } else {
+                Color.parseColor("#D97757")
+            }
         }
         val pressedBase = when (currentEffectId) {
             "water_ripple" -> Color.parseColor("#164E63")
@@ -1239,7 +1518,9 @@ class OlOnalInputMethodService : InputMethodService() {
         waveActive = isClickEffect
         touchRippleActive = rippleForeground != null &&
             currentEffectId != "water_ripple" &&
-            currentEffectId != "dark_rgb_glow"
+            currentEffectId != "dark_rgb_glow" &&
+            currentEffectId != "colour_wave" &&
+            currentThemeId != "nature"
         touchRippleStartedAtMs = waveStartedAtMs
         if (currentEffectId == "neon_border" ||
             currentEffectId == "dark_rgb_glow"
@@ -1247,16 +1528,29 @@ class OlOnalInputMethodService : InputMethodService() {
             // Colour changes on touch only, one step per touch.
             neonBaseHue = (neonBaseHue + 45f) % 360f
         }
-        if (currentEffectId == "dark_rgb_glow") {
+        if (currentEffectId == "dark_rgb_glow" ||
+            currentEffectId == "neon_border"
+        ) {
             // Every touch shows the light sweep again.
             sweepActive = true
             sweepStartedAtMs = waveStartedAtMs
+        }
+        if (currentThemeId == "nature") {
+            // Golden arrow from the tapped key, as in the
+            // picture. It rises through the keyboard and
+            // fades, sparkles beside the trail.
+            rippleForeground?.launchArrow(
+                waveOriginX,
+                waveOriginY - view.height / 2f
+            )
+            arrowActive = true
         }
         rippleForeground?.apply {
             originX = waveOriginX
             originY = waveOriginY
             progress = 0f
-            active = true
+            active = currentThemeId != "nature" &&
+                currentEffectId != "colour_wave"
             strength = if (currentEffectId == "water_ripple" ||
                 currentEffectId == "dark_rgb_glow"
             ) {
@@ -1308,13 +1602,15 @@ class OlOnalInputMethodService : InputMethodService() {
             active = waveActive
             invalidateSelf()
         }
-        // Light sweep position for Dark RGB Glow: the bright band
+        // Light sweep position: the bright band
         // travels left to right, then back right to left, like a
         // bike meter needle sweeping up and returning. It runs
         // once on switch and once per touch, never continuously.
         var sweepX = -1f
         var sweepFade = 0f
-        if (currentEffectId == "dark_rgb_glow" && sweepActive) {
+        if ((currentEffectId == "dark_rgb_glow" ||
+                currentEffectId == "neon_border") && sweepActive
+        ) {
             val sweepDurationMs = 1500L
             val sweepElapsedMs =
                 System.currentTimeMillis() - sweepStartedAtMs
@@ -1360,7 +1656,7 @@ class OlOnalInputMethodService : InputMethodService() {
                 intensity = intensity.coerceIn(0f, 1f)
                 key.normalDrawable.setColor(
                     blendColours(
-                        Color.BLACK,
+                        currentTheme.background,
                         Color.parseColor("#164E63"),
                         intensity * 0.85f
                     )
@@ -1401,21 +1697,27 @@ class OlOnalInputMethodService : InputMethodService() {
                         0.85f + 0.15f * intensity
                     )
                 )
-                // Glow fill: the key lights up inside as the
-                // sweep or the tap ripple passes over it.
+                // Glow fill and border appear only while the
+                // sweep or the tap wave passes over the key.
+                // At rest there is no box and no border, only
+                // dark and the letter.
                 key.normalDrawable.setColor(
                     blendColours(
-                        Color.BLACK,
+                        currentTheme.background,
                         neon,
                         intensity * 0.32f
                     )
                 )
                 key.normalDrawable.setStroke(
-                    dp(2) + (dp(2) * intensity).roundToInt(),
+                    dp(1) + (dp(2) * intensity).roundToInt(),
                     blendColours(
-                        neon,
-                        Color.WHITE,
-                        intensity * 0.35f
+                        Color.TRANSPARENT,
+                        blendColours(
+                            neon,
+                            Color.WHITE,
+                            intensity * 0.35f
+                        ),
+                        intensity
                     )
                 )
             }
@@ -1444,6 +1746,11 @@ class OlOnalInputMethodService : InputMethodService() {
 
     private fun updateEffectFrame() {
         updateTouchRipple()
+        val arrowsLive = rippleForeground?.hasLiveArrows() == true
+        if (arrowsLive || arrowActive) {
+            rippleForeground?.invalidateSelf()
+        }
+        arrowActive = arrowsLive
         if (currentEffectId == "none") return
         if (isClickEffect) {
             updateClickWaveFrame()
@@ -1535,6 +1842,9 @@ class OlOnalInputMethodService : InputMethodService() {
         imagePath: String?,
         brightness: Int
     ): Drawable {
+        if (themeId == "nature") {
+            return NatureBackgroundDrawable()
+        }
         if (themeId == "custom" && !imagePath.isNullOrEmpty()) {
             val bitmap = loadThemeBitmap(imagePath)
             if (bitmap != null) {
@@ -1735,11 +2045,12 @@ class OlOnalInputMethodService : InputMethodService() {
                 Triple("dark", "Dark", Color.parseColor("#12151B")),
                 Triple("light", "Light", Color.parseColor("#EEF1F6")),
                 Triple("green", "Green", Color.parseColor("#0E241A")),
-                Triple("blue", "Blue", Color.parseColor("#0D1B2E"))
+                Triple("blue", "Blue", Color.parseColor("#0D1B2E")),
+                Triple("purple", "Purple", Color.parseColor("#1D1430"))
             ),
             listOf(
-                Triple("purple", "Purple", Color.parseColor("#1D1430")),
                 Triple("maroon", "Maroon", Color.parseColor("#2A1215")),
+                Triple("nature", "Nature", Color.parseColor("#16A34A")),
                 Triple("custom", "Photo", Color.parseColor("#D97757")),
                 Triple("back", "Back", currentTheme.keyAction)
             )
@@ -1770,9 +2081,20 @@ class OlOnalInputMethodService : InputMethodService() {
                                 showPage(KeyboardPage.TOOLS)
                             theme.first == "custom" && !hasPhoto ->
                                 openAppSettings()
-                            else -> prefs.edit()
-                                .putString("theme_id", theme.first)
-                                .apply()
+                            else -> {
+                                val editor = prefs.edit()
+                                    .putString("theme_id", theme.first)
+                                if (theme.first == "nature") {
+                                    // Nature is a full look with
+                                    // its arrow, so a dark
+                                    // special effect is turned
+                                    // off or it would hide it.
+                                    editor.putString(
+                                        "effect_id", "none"
+                                    )
+                                }
+                                editor.apply()
+                            }
                         }
                     }
                 }
