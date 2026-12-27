@@ -1,4 +1,4 @@
-// Ol Onal Settings v11: Special Effect group for dark effects.
+// Ol Onal Settings v13: Nature leaf theme with golden arrow.
 package com.example.ui
 
 import android.content.ClipData
@@ -914,7 +914,11 @@ private fun ThemeCard() {
         Triple("green", "Green", Color(0xFF0E241A)),
         Triple("blue", "Blue", Color(0xFF0D1B2E)),
         Triple("purple", "Purple", Color(0xFF1D1430)),
-        Triple("maroon", "Maroon", Color(0xFF2A1215))
+        Triple("maroon", "Maroon", Color(0xFF2A1215)),
+        // Nature: green leaf background, neon green key
+        // borders, golden arrow from every tapped key, like
+        // the picture the user showed.
+        Triple("nature", "Nature", Color(0xFF16A34A))
     )
 
     Card(
@@ -938,17 +942,30 @@ private fun ThemeCard() {
                 photoVisibility = photoVisibility,
                 keyVisibility = keyVisibility
             )
-            Row(
+            colorThemes.chunked(4).forEach { themeRow ->
+              Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                colorThemes.forEach { theme ->
+              ) {
+                themeRow.forEach { theme ->
                     Column(
                         modifier = Modifier
                             .weight(1f)
                             .clickable {
                                 themeId = theme.first
-                                prefs.edit().putString("theme_id", theme.first).apply()
+                                val editor = prefs.edit()
+                                    .putString("theme_id", theme.first)
+                                if (theme.first == "nature") {
+                                    // Nature is a full look with
+                                    // its arrow, so a dark
+                                    // special effect is turned
+                                    // off or it would hide it.
+                                    effectId = "none"
+                                    editor.putString(
+                                        "effect_id", "none"
+                                    )
+                                }
+                                editor.apply()
                             },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -957,13 +974,39 @@ private fun ThemeCard() {
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(theme.third)
-                                .border(
-                                    width = if (themeId == theme.first) 2.dp else 1.dp,
-                                    color = if (themeId == theme.first) {
-                                        TerracottaPrimary
+                                .background(
+                                    brush = if (theme.first == "nature") {
+                                        Brush.verticalGradient(
+                                            listOf(
+                                                Color(0xFF0E5A24),
+                                                Color(0xFF16A34A),
+                                                Color(0xFF021F0B)
+                                            )
+                                        )
                                     } else {
-                                        KeycapBorder
+                                        Brush.verticalGradient(
+                                            listOf(
+                                                theme.third,
+                                                theme.third
+                                            )
+                                        )
+                                    }
+                                )
+                                .border(
+                                    width = if (
+                                        themeId == theme.first ||
+                                        theme.first == "nature"
+                                    ) {
+                                        2.dp
+                                    } else {
+                                        1.dp
+                                    },
+                                    color = when {
+                                        themeId == theme.first ->
+                                            TerracottaPrimary
+                                        theme.first == "nature" ->
+                                            Color(0xFF46FF23)
+                                        else -> KeycapBorder
                                     },
                                     shape = RoundedCornerShape(12.dp)
                                 )
@@ -979,6 +1022,10 @@ private fun ThemeCard() {
                         )
                     }
                 }
+                repeat(4 - themeRow.size) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+              }
             }
 
             Text(
@@ -987,8 +1034,10 @@ private fun ThemeCard() {
                 color = TextPrimary
             )
             // Normal and the colour waves stay under Effects. The
-            // two dark click effects sit in their own Special
-            // Effect group below, as the user asked.
+            // dark special effects sit in their own Special
+            // Effect group below, as the user asked. Dark RGB
+            // Glow combines dark theme, RGB border, press glow,
+            // ripple touch and light sweep in one effect.
             val effects = listOf(
                 Triple("none", "Normal", Color(0xFF9AA3B5)),
                 Triple("gold_wave", "Gold wave", Color(0xFFFFC84D)),
@@ -1011,6 +1060,11 @@ private fun ThemeCard() {
                     "neon_border",
                     "Dark Neon border",
                     Color(0xFF22C55E)
+                ),
+                Triple(
+                    "dark_rgb_glow",
+                    "Dark RGB Glow",
+                    Color(0xFFFF5FA2)
                 )
             )
             effects.chunked(3).forEach { effectRow ->
@@ -1251,11 +1305,13 @@ private fun EffectPreviewTile(
     val waveX = -0.25f + progress * 1.5f
     val lightTile = effectId == "pink_wave" || effectId == "colour_wave"
     val darkKeyTile = effectId == "water_ripple" ||
-        effectId == "neon_border"
+        effectId == "neon_border" ||
+        effectId == "dark_rgb_glow"
     val tileBackground = when {
         // Water ripple preview sits on deep water blue-black.
         effectId == "water_ripple" -> Color(0xFF082F3F)
         effectId == "neon_border" -> Color.Black
+        effectId == "dark_rgb_glow" -> Color.Black
         lightTile -> Color(0xFFEEF1F6)
         else -> Color(0xFF12151B)
     }
@@ -1319,6 +1375,12 @@ private fun EffectPreviewTile(
                             saturation = 0.85f,
                             value = 1f
                         )
+                        "dark_rgb_glow" -> Color.hsv(
+                            hue = (progress * 360f +
+                                keyPhase * 220f) % 360f,
+                            saturation = 0.85f,
+                            value = 0.70f + 0.30f * intensity
+                        )
                         "colour_wave" -> lerp(
                             baseBorder,
                             Color.hsv(
@@ -1350,9 +1412,21 @@ private fun EffectPreviewTile(
                             .weight(1f)
                             .height(34.dp)
                             .clip(RoundedCornerShape(7.dp))
-                            .background(keyBackground)
+                            .background(
+                                if (effectId == "dark_rgb_glow") {
+                                    lerp(
+                                        Color.Black,
+                                        borderColor,
+                                        intensity * 0.30f
+                                    )
+                                } else {
+                                    keyBackground
+                                }
+                            )
                             .border(
-                                width = if (effectId == "neon_border") {
+                                width = if (effectId == "neon_border" ||
+                                    effectId == "dark_rgb_glow"
+                                ) {
                                     2.dp
                                 } else {
                                     (1f + intensity).dp
@@ -1592,6 +1666,7 @@ private fun ThemePreview(
         "blue" -> Color(0xFF0D1B2E)
         "purple" -> Color(0xFF1D1430)
         "maroon" -> Color(0xFF2A1215)
+        "nature" -> Color(0xFF063015)
         else -> Color(0xFF12151B)
     }
     val keyColor = when (themeId) {
@@ -1600,6 +1675,7 @@ private fun ThemePreview(
         "blue" -> Color(0xFF16293F)
         "purple" -> Color(0xFF2A1E45)
         "maroon" -> Color(0xFF3D1B20)
+        "nature" -> Color(0xFF042A12)
         else -> Color(0xFF1E242E)
     }
     val textColor = if (themeId == "light") {
@@ -1622,7 +1698,21 @@ private fun ThemePreview(
             .fillMaxWidth()
             .height(150.dp)
             .clip(RoundedCornerShape(20.dp))
-            .background(baseColor)
+            .background(
+                brush = if (themeId == "nature") {
+                    Brush.verticalGradient(
+                        listOf(
+                            Color(0xFF0E5A24),
+                            Color(0xFF063015),
+                            Color(0xFF021F0B)
+                        )
+                    )
+                } else {
+                    Brush.verticalGradient(
+                        listOf(baseColor, baseColor)
+                    )
+                }
+            )
     ) {
         if (themeId == "custom" && photoBitmap != null) {
             Image(
@@ -1669,7 +1759,20 @@ private fun ThemePreview(
                                 .weight(1f)
                                 .height(40.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(keyColor.copy(alpha = keyAlpha)),
+                                .background(keyColor.copy(alpha = keyAlpha))
+                                .border(
+                                    width = if (themeId == "nature") {
+                                        1.5.dp
+                                    } else {
+                                        0.dp
+                                    },
+                                    color = if (themeId == "nature") {
+                                        Color(0xFF46FF23)
+                                    } else {
+                                        Color.Transparent
+                                    },
+                                    shape = RoundedCornerShape(10.dp)
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
