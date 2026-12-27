@@ -1,4 +1,4 @@
-// Ol Onal Settings v8: word suggestions, wave Effects.
+// Ol Onal Settings v11: Special Effect group for dark effects.
 package com.example.ui
 
 import android.content.ClipData
@@ -874,7 +874,16 @@ private fun ThemeCard() {
         mutableStateOf(prefs.getInt("theme_key_visibility", 24).toFloat())
     }
     var effectId by remember {
-        mutableStateOf(prefs.getString("effect_id", "none") ?: "none")
+        val savedEffectId = prefs.getString("effect_id", "none") ?: "none"
+        // v9 called the first effect black_keys. It is the water
+        // ripple now, so an old selection carries over.
+        mutableStateOf(
+            if (savedEffectId == "black_keys") {
+                "water_ripple"
+            } else {
+                savedEffectId
+            }
+        )
     }
     var pendingPhotoBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var showPhotoEditor by remember { mutableStateOf(false) }
@@ -977,6 +986,9 @@ private fun ThemeCard() {
                 style = MaterialTheme.typography.titleSmall,
                 color = TextPrimary
             )
+            // Normal and the colour waves stay under Effects. The
+            // two dark click effects sit in their own Special
+            // Effect group below, as the user asked.
             val effects = listOf(
                 Triple("none", "Normal", Color(0xFF9AA3B5)),
                 Triple("gold_wave", "Gold wave", Color(0xFFFFC84D)),
@@ -987,6 +999,18 @@ private fun ThemeCard() {
                     "white_yellow_wave",
                     "White-Yellow",
                     Color(0xFFFFD54F)
+                )
+            )
+            val specialEffects = listOf(
+                Triple(
+                    "water_ripple",
+                    "Dark Water ripple",
+                    Color(0xFF38BDF8)
+                ),
+                Triple(
+                    "neon_border",
+                    "Dark Neon border",
+                    Color(0xFF22C55E)
                 )
             )
             effects.chunked(3).forEach { effectRow ->
@@ -1012,6 +1036,31 @@ private fun ThemeCard() {
                     repeat(3 - effectRow.size) {
                         Spacer(modifier = Modifier.weight(1f))
                     }
+                }
+            }
+            Text(
+                text = "Special Effect",
+                style = MaterialTheme.typography.titleSmall,
+                color = TextPrimary
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                specialEffects.forEach { effect ->
+                    EffectPreviewTile(
+                        effectId = effect.first,
+                        label = effect.second,
+                        glowColor = effect.third,
+                        selected = effectId == effect.first,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            effectId = effect.first
+                            prefs.edit()
+                                .putString("effect_id", effect.first)
+                                .apply()
+                        }
+                    )
                 }
             }
             OutlinedButton(
@@ -1201,18 +1250,30 @@ private fun EffectPreviewTile(
     )
     val waveX = -0.25f + progress * 1.5f
     val lightTile = effectId == "pink_wave" || effectId == "colour_wave"
-    val tileBackground = if (lightTile) {
-        Color(0xFFEEF1F6)
-    } else {
-        Color(0xFF12151B)
+    val darkKeyTile = effectId == "water_ripple" ||
+        effectId == "neon_border"
+    val tileBackground = when {
+        // Water ripple preview sits on deep water blue-black.
+        effectId == "water_ripple" -> Color(0xFF082F3F)
+        effectId == "neon_border" -> Color.Black
+        lightTile -> Color(0xFFEEF1F6)
+        else -> Color(0xFF12151B)
     }
-    val keyBackground = if (lightTile) {
+    val keyBackground = when {
+        darkKeyTile -> Color.Black
+        lightTile -> Color.White
+        else -> Color(0xFF242B38)
+    }
+    val keyText = if (lightTile && !darkKeyTile) {
+        Color(0xFF1B2230)
+    } else {
         Color.White
-    } else {
-        Color(0xFF242B38)
     }
-    val keyText = if (lightTile) Color(0xFF1B2230) else Color.White
-    val baseBorder = if (lightTile) Color(0xFFD5DBE6) else Color(0xFF252B36)
+    val baseBorder = when {
+        effectId == "water_ripple" -> Color.Black
+        lightTile -> Color(0xFFD5DBE6)
+        else -> Color(0xFF252B36)
+    }
 
     Column(
         modifier = modifier.clickable { onClick() },
@@ -1247,6 +1308,17 @@ private fun EffectPreviewTile(
                         raw * raw * (3f - 2f * raw)
                     }
                     val borderColor = when (effectId) {
+                        "water_ripple" -> lerp(
+                            Color.Black,
+                            Color(0xFF7DD3FC),
+                            intensity
+                        )
+                        "neon_border" -> Color.hsv(
+                            hue = (progress * 360f +
+                                keyPhase * 220f) % 360f,
+                            saturation = 0.85f,
+                            value = 1f
+                        )
                         "colour_wave" -> lerp(
                             baseBorder,
                             Color.hsv(
@@ -1280,7 +1352,11 @@ private fun EffectPreviewTile(
                             .clip(RoundedCornerShape(7.dp))
                             .background(keyBackground)
                             .border(
-                                width = (1f + intensity).dp,
+                                width = if (effectId == "neon_border") {
+                                    2.dp
+                                } else {
+                                    (1f + intensity).dp
+                                },
                                 color = borderColor,
                                 shape = RoundedCornerShape(7.dp)
                             ),
