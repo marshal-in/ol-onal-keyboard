@@ -1,4 +1,4 @@
-// Ol Onal Keyboard service v8 fix: word suggestions, wave effects.
+// Ol Onal Keyboard service v12: Settings button in toolbar and tools.
 package com.example.ime
 
 import android.annotation.SuppressLint
@@ -52,6 +52,7 @@ import androidx.core.view.WindowInsetsCompat
 import com.example.R
 import java.io.File
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 class OlOnalInputMethodService : InputMethodService() {
@@ -169,6 +170,28 @@ class OlOnalInputMethodService : InputMethodService() {
     private var currentTheme: KeyboardTheme = themeForId("dark")
     private var currentEffectId: String = "none"
 
+    // Two click effects, two different kinds, as the user
+    // explained: water_ripple spreads from the tapped key like a
+    // drop falling into water, and the photo theme is removed
+    // while it is on. neon_border changes colour on every tap
+    // and its wave spreads out from wherever the tap happened,
+    // so the direction follows the tap. Both keep black keys
+    // with white letters on any theme, and both show even when
+    // Show key borders is off.
+    private val isClickEffect: Boolean
+        get() = currentEffectId == "water_ripple" ||
+            currentEffectId == "neon_border"
+
+    private fun keyTextColor(): Int =
+        if (isClickEffect) Color.WHITE else currentTheme.text
+
+    private fun keySubtleTextColor(): Int =
+        if (isClickEffect) {
+            Color.parseColor("#B8BEC9")
+        } else {
+            currentTheme.subtleText
+        }
+
     // Animated wave effect: every key background registers here with
     // its left-to-right position, and one timer moves a bright band
     // across them so the glow travels like a wave.
@@ -176,18 +199,81 @@ class OlOnalInputMethodService : InputMethodService() {
         val normalDrawable: GradientDrawable
     ) : StateListDrawable() {
         var phase: Float = 0f
+        var centreX: Float = 0f
+        var centreY: Float = 0f
+    }
+
+    // Water drop rings drawn over the whole keyboard from the
+    // tapped key, three rings fading as they spread.
+    private inner class ClickRippleDrawable : Drawable() {
+        var originX: Float = 0f
+        var originY: Float = 0f
+        var progress: Float = 1f
+        var active: Boolean = false
+        private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+        }
+
+        override fun draw(canvas: Canvas) {
+            if (!active || progress >= 1f) return
+            val maxRadius = hypot(
+                bounds.width().toFloat(),
+                bounds.height().toFloat()
+            ) * 0.85f
+            for (ring in 0..2) {
+                val ringProgress = progress - ring * 0.09f
+                if (ringProgress <= 0f) continue
+                val fade = (1f - progress) * (1f - ring * 0.28f)
+                ringPaint.color = Color.argb(
+                    (fade * 190f).roundToInt().coerceIn(0, 255),
+                    125, 211, 252
+                )
+                ringPaint.strokeWidth = dp(2).toFloat()
+                canvas.drawCircle(
+                    originX,
+                    originY,
+                    ringProgress * maxRadius,
+                    ringPaint
+                )
+            }
+        }
+
+        override fun setAlpha(alpha: Int) {
+            ringPaint.alpha = alpha
+        }
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            ringPaint.colorFilter = colorFilter
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
     }
 
     private val effectKeys = mutableListOf<EffectKeyDrawable>()
     private var effectRoot: View? = null
     private var effectForeground: GradientDrawable? = null
+    private var rippleForeground: ClickRippleDrawable? = null
+    private var waveOriginX: Float = 0f
+    private var waveOriginY: Float = 0f
+    private var waveStartedAtMs: Long = 0L
+    private var waveActive: Boolean = false
+    private var neonBaseHue: Float = 140f
     private var effectStartedAtMs: Long = 0L
     private val effectHandler = Handler(Looper.getMainLooper())
     private val effectRunnable = object : Runnable {
         override fun run() {
-            if (currentEffectId == "none" || effectRoot == null) return
+            if (currentEffectId == "none" || effectRoot == null) {
+                return
+            }
             updateEffectFrame()
-            effectHandler.postDelayed(this, 50L)
+            // Click effects run only while their wave is spreading,
+            // then stop. The older wave effects run continuously.
+            if (isClickEffect && !waveActive) return
+            effectHandler.postDelayed(
+                this,
+                if (isClickEffect) 16L else 50L
+            )
         }
     }
     private var cachedThemeBitmap: Bitmap? = null
@@ -297,6 +383,8 @@ class OlOnalInputMethodService : InputMethodService() {
         effectKeys.clear()
         effectRoot = null
         effectForeground = null
+        rippleForeground = null
+        waveActive = false
         enterKeyView = null
         suggestionContainer = null
         suggestionScrollView = null
@@ -318,8 +406,27 @@ class OlOnalInputMethodService : InputMethodService() {
         val themeKeyVisibility = sizePrefs
             .getInt("theme_key_visibility", 24)
             .coerceIn(0, 100)
-        currentTheme = themeForId(themeId, themeKeyVisibility)
-        currentEffectId = sizePrefs.getString("effect_id", "none") ?: "none"
+        val savedEffectId =
+            sizePrefs.getString("effect_id", "none") ?: "none"
+        // v9 called the first effect black_keys. It is the water
+        // ripple now, so an old selection carries over.
+        currentEffectId = if (savedEffectId == "black_keys") {
+            "water_ripple"
+        } else {
+            savedEffectId
+        }
+        // Water ripple removes the attached photo while it is on:
+        // the keyboard falls back to the dark background, and the
+        // photo returns when another effect or Normal is chosen.
+        val effectiveThemeId =
+            if (currentEffectId == "water_ripple" &&
+                themeId == "custom"
+            ) {
+                "dark"
+            } else {
+                themeId
+            }
+        currentTheme = themeForId(effectiveThemeId, themeKeyVisibility)
         // Photo visibility: 0 hides the photo, 100 shows it fully.
         val themeBrightness = sizePrefs.getInt("theme_brightness", 46)
             .coerceIn(0, 100)
@@ -370,7 +477,9 @@ class OlOnalInputMethodService : InputMethodService() {
         val fallbackNavBarPx = navigationBarHeightPx()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = keyboardBackground(themeId, themeImagePath, themeBrightness)
+            background = keyboardBackground(
+                effectiveThemeId, themeImagePath, themeBrightness
+            )
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 totalKeyboardHeightPx + fallbackNavBarPx
@@ -428,10 +537,21 @@ class OlOnalInputMethodService : InputMethodService() {
             effectForeground = wash
             root.foreground = wash
         }
+        if (currentEffectId == "water_ripple") {
+            val ripple = ClickRippleDrawable()
+            rippleForeground = ripple
+            root.foreground = ripple
+        }
         if (currentEffectId != "none") {
             root.post {
                 assignEffectPhases(root, root)
-                startEffectAnimation()
+                if (isClickEffect) {
+                    // Paint the resting look once. After that the
+                    // animation runs only when a key is tapped.
+                    updateEffectFrame()
+                } else {
+                    startEffectAnimation()
+                }
             }
         }
 
@@ -876,7 +996,7 @@ class OlOnalInputMethodService : InputMethodService() {
         }
         val globeIcon = ImageView(this).apply {
             setImageResource(R.drawable.ic_globe)
-            imageTintList = ColorStateList.valueOf(currentTheme.text)
+            imageTintList = ColorStateList.valueOf(keyTextColor())
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
@@ -886,7 +1006,7 @@ class OlOnalInputMethodService : InputMethodService() {
         // Wide spacebar
         val spaceKey = TextView(this).apply {
             text = "OL-ONAL"
-            setTextColor(currentTheme.subtleText)
+            setTextColor(keySubtleTextColor())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f * keyTextScale)
             typeface = bengaliTypeface ?: Typeface.DEFAULT
             gravity = Gravity.CENTER
@@ -955,24 +1075,40 @@ class OlOnalInputMethodService : InputMethodService() {
         // Borders off means no key box at all, like Desh/ Gboard:
         // only the letter or icon shows on the keyboard background.
         // The spacebar keeps its box in both conditions, and the box
-        // still flashes while any key is pressed.
-        val normalFill = if (showKeyBorders || keepBoxWhenBordersOff) {
-            fillColor
-        } else {
-            Color.TRANSPARENT
+        // still flashes while any key is pressed. The black key
+        // effects are the exception: their black box, and the neon
+        // border, show even with borders off.
+        val normalFill = when {
+            isClickEffect -> Color.BLACK
+            showKeyBorders || keepBoxWhenBordersOff -> fillColor
+            else -> Color.TRANSPARENT
         }
         val normal = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(10).toFloat()
             setColor(normalFill)
-            if (showKeyBorders || currentEffectId != "none") {
-                setStroke(dp(1), currentTheme.divider)
+            when {
+                currentEffectId == "neon_border" ->
+                    setStroke(dp(2), Color.parseColor("#22C55E"))
+                currentEffectId == "water_ripple" ->
+                    setStroke(dp(1), Color.TRANSPARENT)
+                showKeyBorders || currentEffectId != "none" ->
+                    setStroke(dp(1), currentTheme.divider)
             }
         }
         val pressed = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(10).toFloat()
-            setColor(pressedColor ?: currentTheme.keyPressed)
+            setColor(
+                when (currentEffectId) {
+                    "water_ripple" -> Color.parseColor("#164E63")
+                    "neon_border" -> Color.parseColor("#2A2A2A")
+                    else -> pressedColor ?: currentTheme.keyPressed
+                }
+            )
+            if (currentEffectId == "neon_border") {
+                setStroke(dp(2), Color.WHITE)
+            }
         }
         return EffectKeyDrawable(normal).apply {
             addState(intArrayOf(android.R.attr.state_pressed), pressed)
@@ -1000,8 +1136,11 @@ class OlOnalInputMethodService : InputMethodService() {
             root.getLocationOnScreen(rootLocation)
             view.getLocationOnScreen(viewLocation)
             val centreX = viewLocation[0] + view.width / 2f
+            val centreY = viewLocation[1] + view.height / 2f
             background.phase =
                 ((centreX - rootLocation[0]) / root.width).coerceIn(0f, 1f)
+            background.centreX = centreX - rootLocation[0]
+            background.centreY = centreY - rootLocation[1]
         }
         if (view is ViewGroup) {
             for (index in 0 until view.childCount) {
@@ -1022,7 +1161,151 @@ class OlOnalInputMethodService : InputMethodService() {
         )
     }
 
+    // A tap starts the wave at that key. The ring then spreads
+    // outward from there, so tapping on the left sends the wave
+    // to the right, tapping at the top sends it down, and so on.
+    // Neon also steps its colour on every tap.
+    private fun startClickWave(view: View) {
+        if (!isClickEffect) return
+        val root = effectRoot ?: return
+        val rootLocation = IntArray(2)
+        val viewLocation = IntArray(2)
+        root.getLocationOnScreen(rootLocation)
+        view.getLocationOnScreen(viewLocation)
+        waveOriginX = viewLocation[0] + view.width / 2f - rootLocation[0]
+        waveOriginY = viewLocation[1] + view.height / 2f - rootLocation[1]
+        waveStartedAtMs = System.currentTimeMillis()
+        waveActive = true
+        if (currentEffectId == "neon_border") {
+            neonBaseHue = (neonBaseHue + 45f) % 360f
+        }
+        rippleForeground?.apply {
+            originX = waveOriginX
+            originY = waveOriginY
+            progress = 0f
+            active = true
+            invalidateSelf()
+        }
+        effectHandler.removeCallbacks(effectRunnable)
+        effectHandler.post(effectRunnable)
+    }
+
+    private fun ringIntensity(
+        distance: Float,
+        ringRadius: Float,
+        ringWidthPx: Float
+    ): Float {
+        if (ringRadius < 0f) return 0f
+        val raw = (1f - abs(distance - ringRadius) / ringWidthPx)
+            .coerceIn(0f, 1f)
+        return raw * raw * (3f - 2f * raw)
+    }
+
+    private fun updateClickWaveFrame() {
+        val root = effectRoot ?: return
+        val durationMs = if (currentEffectId == "water_ripple") {
+            950L
+        } else {
+            1150L
+        }
+        val elapsedMs = System.currentTimeMillis() - waveStartedAtMs
+        var progress = if (waveActive) {
+            elapsedMs / durationMs.toFloat()
+        } else {
+            1f
+        }
+        if (progress >= 1f) {
+            progress = 1f
+            waveActive = false
+        }
+        val maxRadius = hypot(
+            root.width.toFloat(),
+            root.height.toFloat()
+        ) * 0.85f
+        val ringRadius = progress * maxRadius
+        rippleForeground?.apply {
+            this.progress = progress
+            active = waveActive
+            invalidateSelf()
+        }
+        for (key in effectKeys) {
+            val distance = hypot(
+                key.centreX - waveOriginX,
+                key.centreY - waveOriginY
+            )
+            if (currentEffectId == "water_ripple") {
+                // Three rings, like a drop in water: a strong ring
+                // and two weaker rings following behind it.
+                var intensity = if (waveActive) {
+                    maxOf(
+                        ringIntensity(
+                            distance, ringRadius, dp(90).toFloat()
+                        ),
+                        ringIntensity(
+                            distance,
+                            ringRadius - dp(48),
+                            dp(70).toFloat()
+                        ) * 0.55f,
+                        ringIntensity(
+                            distance,
+                            ringRadius - dp(96),
+                            dp(60).toFloat()
+                        ) * 0.30f
+                    ) * (1f - progress * 0.55f)
+                } else {
+                    0f
+                }
+                intensity = intensity.coerceIn(0f, 1f)
+                key.normalDrawable.setColor(
+                    blendColours(
+                        Color.BLACK,
+                        Color.parseColor("#164E63"),
+                        intensity * 0.85f
+                    )
+                )
+                key.normalDrawable.setStroke(
+                    dp(1) + (dp(2) * intensity).roundToInt(),
+                    blendColours(
+                        Color.TRANSPARENT,
+                        Color.parseColor("#7DD3FC"),
+                        intensity
+                    )
+                )
+            } else {
+                val waveIntensity = if (waveActive) {
+                    ringIntensity(
+                        distance, ringRadius, dp(120).toFloat()
+                    ) * (1f - progress * 0.45f)
+                } else {
+                    0f
+                }
+                val hue = (neonBaseHue + key.phase * 140f +
+                    distance / maxOf(1, root.width) * 60f) % 360f
+                val neon = Color.HSVToColor(
+                    floatArrayOf(
+                        hue,
+                        0.85f,
+                        0.72f + 0.28f * waveIntensity
+                    )
+                )
+                key.normalDrawable.setColor(Color.BLACK)
+                key.normalDrawable.setStroke(
+                    dp(2) + (dp(2) * waveIntensity).roundToInt(),
+                    blendColours(
+                        neon,
+                        Color.WHITE,
+                        waveIntensity * 0.35f
+                    )
+                )
+            }
+        }
+    }
+
     private fun updateEffectFrame() {
+        if (isClickEffect) {
+            updateClickWaveFrame()
+            return
+        }
         val cycleMs = 3600L
         val progress =
             ((System.currentTimeMillis() - effectStartedAtMs) % cycleMs) /
@@ -1215,8 +1498,11 @@ class OlOnalInputMethodService : InputMethodService() {
                 Triple("?123", "Symbols") {
                     showPage(KeyboardPage.SYMBOLS)
                 },
-                Triple("⌄", "Hide") {
-                    requestHideSelf(0)
+                // Settings also lives inside the four-icon tools
+                // panel. Hide stays in the toolbar, so its panel
+                // place goes to Settings.
+                Triple("⚙", "Settings") {
+                    openAppSettings()
                 },
                 Triple("←", "Back") {
                     showPage(KeyboardPage.MAIN)
@@ -1249,7 +1535,7 @@ class OlOnalInputMethodService : InputMethodService() {
                 button.addView(
                     TextView(this).apply {
                         text = tool.first
-                        setTextColor(currentTheme.text)
+                        setTextColor(keyTextColor())
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f)
                         includeFontPadding = false
                         gravity = Gravity.CENTER
@@ -1258,7 +1544,7 @@ class OlOnalInputMethodService : InputMethodService() {
                 button.addView(
                     TextView(this).apply {
                         text = tool.second
-                        setTextColor(currentTheme.subtleText)
+                        setTextColor(keySubtleTextColor())
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                         includeFontPadding = false
                         gravity = Gravity.CENTER
@@ -1366,7 +1652,7 @@ class OlOnalInputMethodService : InputMethodService() {
                             if (isSelected) {
                                 Color.parseColor("#D97757")
                             } else {
-                                currentTheme.subtleText
+                                keySubtleTextColor()
                             }
                         )
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
@@ -1387,9 +1673,17 @@ class OlOnalInputMethodService : InputMethodService() {
             root.addView(row)
         }
 
-        // Effects row: animated colour wave across the keys,
-        // travelling left to right like Desh Keyboard.
-        val selectedEffectId = prefs.getString("effect_id", "none") ?: "none"
+        // Effects row: Normal and the colour waves. Below it, the
+        // Special Effect row holds the two dark click effects, as
+        // the user asked. Each row is one letter-row tall so the
+        // Theme page keeps the same total height as before.
+        val savedSelectedEffectId =
+            prefs.getString("effect_id", "none") ?: "none"
+        val selectedEffectId = if (savedSelectedEffectId == "black_keys") {
+            "water_ripple"
+        } else {
+            savedSelectedEffectId
+        }
         val effects = listOf(
             Triple("none", "Normal", currentTheme.divider),
             Triple("gold_wave", "Gold", Color.parseColor("#FFC84D")),
@@ -1398,84 +1692,146 @@ class OlOnalInputMethodService : InputMethodService() {
             Triple("blue_wave", "Blue", Color.parseColor("#38BDF8")),
             Triple(
                 "white_yellow_wave",
-                "White\nYellow",
+                "White-Yellow",
                 Color.parseColor("#FFD54F")
             )
         )
-        val effectRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                panelRowHeight
-            ).apply {
-                bottomMargin = rowGapPx
-            }
-        }
-        effects.forEachIndexed { index, effect ->
-            val isSelected = effect.first == selectedEffectId
-            val button = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                isClickable = true
-                isFocusable = true
-                background = keyBackground(currentTheme.keyChar)
-                contentDescription = effect.second.replace("\n", " ") + " effect"
-                setOnClickListener { view ->
-                    keyFeedback(view)
-                    prefs.edit().putString("effect_id", effect.first).apply()
+        val specialEffects = listOf(
+            Triple(
+                "water_ripple",
+                "Dark Ripple",
+                Color.parseColor("#38BDF8")
+            ),
+            Triple(
+                "neon_border",
+                "Dark Neon",
+                Color.parseColor("#22C55E")
+            )
+        )
+
+        fun addEffectRow(
+            rowEffects: List<Triple<String, String, Int>>,
+            specialHeading: Boolean
+        ) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    rowHeightPx
+                ).apply {
+                    bottomMargin = rowGapPx
                 }
             }
-            button.addView(
-                View(this).apply {
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        if (effect.first == "white_yellow_wave") {
-                            orientation = GradientDrawable.Orientation.LEFT_RIGHT
-                            colors = intArrayOf(
-                                Color.WHITE,
-                                Color.parseColor("#FFD54F")
+            val cellCount = rowEffects.size +
+                if (specialHeading) 1 else 0
+            var cellIndex = 0
+            if (specialHeading) {
+                val heading = TextView(this).apply {
+                    text = "Special Effect"
+                    setTextColor(keyTextColor())
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    includeFontPadding = false
+                    gravity = Gravity.CENTER
+                }
+                addWeightedKey(
+                    row,
+                    heading,
+                    1f,
+                    keyGapPx,
+                    hasLeftMargin = false,
+                    hasRightMargin = true
+                )
+                cellIndex++
+            }
+            rowEffects.forEach { effect ->
+                val isSelected = effect.first == selectedEffectId
+                val button = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    isClickable = true
+                    isFocusable = true
+                    background = keyBackground(currentTheme.keyChar)
+                    contentDescription =
+                        effect.second + " effect"
+                    setOnClickListener { view ->
+                        keyFeedback(view)
+                        prefs.edit()
+                            .putString("effect_id", effect.first)
+                            .apply()
+                    }
+                }
+                button.addView(
+                    View(this).apply {
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.OVAL
+                            if (effect.first == "white_yellow_wave") {
+                                orientation =
+                                    GradientDrawable.Orientation.LEFT_RIGHT
+                                colors = intArrayOf(
+                                    Color.WHITE,
+                                    Color.parseColor("#FFD54F")
+                                )
+                            } else if (effect.first == "neon_border") {
+                                orientation =
+                                    GradientDrawable.Orientation.LEFT_RIGHT
+                                colors = intArrayOf(
+                                    Color.parseColor("#22C55E"),
+                                    Color.parseColor("#38BDF8"),
+                                    Color.parseColor("#A855F7"),
+                                    Color.parseColor("#FF5FA2")
+                                )
+                            } else {
+                                setColor(effect.third)
+                            }
+                            setStroke(
+                                dp(if (isSelected) 3 else 1),
+                                if (isSelected) {
+                                    Color.parseColor("#D97757")
+                                } else {
+                                    currentTheme.divider
+                                }
                             )
-                        } else {
-                            setColor(effect.third)
                         }
-                        setStroke(
-                            dp(if (isSelected) 3 else 1),
+                    },
+                    LinearLayout.LayoutParams(dp(16), dp(16))
+                )
+                button.addView(
+                    TextView(this).apply {
+                        text = if (isSelected) {
+                            "✓ " + effect.second
+                        } else {
+                            effect.second
+                        }
+                        setTextColor(
                             if (isSelected) {
                                 Color.parseColor("#D97757")
                             } else {
-                                currentTheme.divider
+                                keySubtleTextColor()
                             }
                         )
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
+                        includeFontPadding = false
+                        gravity = Gravity.CENTER
+                        maxLines = 1
+                        setPadding(0, dp(2), 0, 0)
                     }
-                },
-                LinearLayout.LayoutParams(dp(26), dp(26))
-            )
-            button.addView(
-                TextView(this).apply {
-                    text = if (isSelected) "✓ " + effect.second else effect.second
-                    setTextColor(
-                        if (isSelected) {
-                            Color.parseColor("#D97757")
-                        } else {
-                            currentTheme.subtleText
-                        }
-                    )
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-                    includeFontPadding = false
-                    gravity = Gravity.CENTER
-                    setPadding(0, dp(6), 0, 0)
-                }
-            )
-            addWeightedKey(
-                effectRow,
-                button,
-                1f,
-                keyGapPx,
-                hasLeftMargin = index > 0,
-                hasRightMargin = index < effects.lastIndex
-            )
+                )
+                addWeightedKey(
+                    row,
+                    button,
+                    1f,
+                    keyGapPx,
+                    hasLeftMargin = cellIndex > 0,
+                    hasRightMargin = cellIndex < cellCount - 1
+                )
+                cellIndex++
+            }
+            root.addView(row)
         }
-        root.addView(effectRow)
+
+        addEffectRow(effects, specialHeading = false)
+        addEffectRow(specialEffects, specialHeading = true)
     }
 
     // Gboard-style resize bar: drag the middle handle up to make the
@@ -1496,7 +1852,7 @@ class OlOnalInputMethodService : InputMethodService() {
         fun resizeButton(label: String, weight: Float, action: () -> Unit) {
             val button = TextView(this).apply {
                 text = label
-                setTextColor(currentTheme.text)
+                setTextColor(keyTextColor())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 includeFontPadding = false
                 gravity = Gravity.CENTER
@@ -1652,6 +2008,11 @@ class OlOnalInputMethodService : InputMethodService() {
         }
         addToolbarButton(row, "▶", "Move cursor right") {
             sendCursorKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        }
+        // Settings gear in the toolbar itself, so the app settings
+        // open in one tap without going through the tools panel.
+        addToolbarButton(row, "⚙", "Settings") {
+            openAppSettings()
         }
         addToolbarButton(row, "⌄", "Hide keyboard") {
             requestHideSelf(0)
@@ -1859,7 +2220,7 @@ class OlOnalInputMethodService : InputMethodService() {
             scaleType = ImageView.ScaleType.CENTER
             isClickable = true
             isFocusable = true
-            contentDescription = "Ol Onal settings and themes"
+            contentDescription = "Ol Onal tools"
             background = toolbarButtonBackground()
             setOnClickListener { view ->
                 keyFeedback(view)
@@ -1976,7 +2337,7 @@ class OlOnalInputMethodService : InputMethodService() {
     ): TextView {
         return TextView(this).apply {
             text = label
-            setTextColor(currentTheme.text)
+            setTextColor(keyTextColor())
             setTextSize(
                 TypedValue.COMPLEX_UNIT_SP,
                 fittedKeyTextSize(textSizeSp)
@@ -2024,7 +2385,7 @@ class OlOnalInputMethodService : InputMethodService() {
         return TextView(this).apply {
             val isOlOnal = key.codePoint in 0x1E5D0..0x1E5FF
             text = if (isOlOnal) key.output else key.label
-            setTextColor(currentTheme.text)
+            setTextColor(keyTextColor())
             setTextSize(
                 TypedValue.COMPLEX_UNIT_SP,
                 fittedKeyTextSize(textSizeSp)
@@ -2138,7 +2499,7 @@ class OlOnalInputMethodService : InputMethodService() {
 
         val icon = ImageView(this).apply {
             setImageResource(R.drawable.ic_backspace)
-            imageTintList = ColorStateList.valueOf(currentTheme.text)
+            imageTintList = ColorStateList.valueOf(keyTextColor())
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
@@ -2199,6 +2560,9 @@ class OlOnalInputMethodService : InputMethodService() {
         view: View,
         soundEffect: Int = AudioManager.FX_KEYPRESS_STANDARD
     ) {
+        // Every tap feeds the click effects first, before sound
+        // and vibration settings can return early.
+        startClickWave(view)
         val prefs = getSharedPreferences("ol_onal_keyboard", MODE_PRIVATE)
         if (prefs.getBoolean("key_sound_enabled", true)) {
             val volume = prefs.getInt("key_sound_volume", 40)
